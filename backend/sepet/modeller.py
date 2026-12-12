@@ -81,3 +81,43 @@ class ResmiGozlem(Taban):
     seri_kod: Mapped[str] = mapped_column(ForeignKey("resmi_seri.kod", ondelete="CASCADE"), primary_key=True)
     ay: Mapped[date] = mapped_column(Date, primary_key=True)
     deger: Mapped[Decimal] = mapped_column(Numeric(14, 4))
+
+
+# --- Dış fiyat kaynakları -------------------------------------------------
+# Raf ve hal fiyatları fişlerden AYRI tutulur: kişisel endekse hiçbir zaman
+# karışmaz, her biri kendi kaynağı ve kapsamıyla ayrı bir seri olarak gösterilir.
+
+KAYNAK_KODLARI = ("sok", "izmir-hal")
+
+
+class IzlenenUrun(Taban):
+    """Bir dış kaynakta takip edilen ürün. Listeyi kullanıcı elle kurar;
+    toplayıcı kategori taramaz, yalnızca bu listedeki ürünleri okur."""
+
+    __tablename__ = "izlenen_urun"
+    __table_args__ = (
+        UniqueConstraint("kaynak", "dis_kimlik"),
+        CheckConstraint("kaynak IN ('sok', 'izmir-hal')", name="izlenen_kaynak"),
+        CheckConstraint("birim IN ('kg', 'l', 'adet')", name="izlenen_birim"),
+        CheckConstraint("paket_miktari > 0", name="izlenen_paket_pozitif"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kaynak: Mapped[str] = mapped_column(String(20))
+    # ŞOK için ürün sayfasının yolu (/...-p-6044), hal için MAL_ADI (DOMATES)
+    dis_kimlik: Mapped[str] = mapped_column(String(300))
+    ad: Mapped[str] = mapped_column(String(120))
+    birim: Mapped[str] = mapped_column(String(8))
+    # Raf fiyatı paket fiyatıdır (1 L süt = 1); hal fiyatı zaten birim başınadır (1).
+    paket_miktari: Mapped[Decimal] = mapped_column(Numeric(10, 3), default=1)
+
+
+class FiyatGozlemi(Taban):
+    """Bir dış kaynaktan bir günde okunan fiyat. Aynı gün ikinci kez okunursa üzerine yazılır."""
+
+    __tablename__ = "fiyat_gozlemi"
+
+    izlenen_id: Mapped[int] = mapped_column(ForeignKey("izlenen_urun.id", ondelete="CASCADE"), primary_key=True)
+    tarih: Mapped[date] = mapped_column(Date, primary_key=True)
+    fiyat: Mapped[Decimal] = mapped_column(Numeric(12, 2))  # kaynağın gösterdiği fiyat, TL
+    birim_fiyat: Mapped[Decimal] = mapped_column(Numeric(12, 4))  # TL / birim

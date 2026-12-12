@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from . import endeks
 from .endeks import Ay, Gozlem
-from .modeller import Fis, FisSatiri, Magaza, ResmiGozlem, ResmiSeri, Urun
+from .modeller import FiyatGozlemi, Fis, FisSatiri, IzlenenUrun, Magaza, ResmiGozlem, ResmiSeri, Urun
+from .toplayici import KAYNAKLAR
 
 
 @dataclass(frozen=True)
@@ -119,3 +120,89 @@ def karsilastirma(s: Session, seri_kod: str | None, en_cok_tasima: int = 3) -> l
     for sat in satirlar:
         del sat["ay_tuple"]
     return satirlar
+
+
+# --- Dış fiyat serileri (raf, hal) ---------------------------------------
+
+
+def izlenen_ekle(s: Session, kaynak: str, dis_kimlik: str, ad: str, birim: str, paket_miktari: float = 1) -> IzlenenUrun:
+    if kaynak not in KAYNAKLAR:
+        raise ValueError(f"bilinmeyen kaynak: {kaynak}")
+    var = s.scalar(select(IzlenenUrun).where(IzlenenUrun.kaynak == kaynak, IzlenenUrun.dis_kimlik == dis_kimlik))
+    if var is not None:
+        raise ValueError(f"zaten izleniyor: {var.ad}")
+    u = IzlenenUrun(kaynak=kaynak, dis_kimlik=dis_kimlik, ad=ad, birim=birim, paket_miktari=paket_miktari)
+    s.add(u)
+    s.flush()
+    return u
+
+
+def izlenenler(s: Session, kaynak: str | None = None) -> list[IzlenenUrun]:
+    q = select(IzlenenUrun).order_by(IzlenenUrun.kaynak, IzlenenUrun.ad)
+    if kaynak:
+        q = q.where(IzlenenUrun.kaynak == kaynak)
+    return list(s.scalars(q))
+
+
+def fiyat_yaz(s: Session, izlenen: IzlenenUrun, tarih: date, fiyat: float) -> None:
+    """Aynı gün için yeniden yazmak güvenlidir (üzerine yazar)."""
+    birim = fiyat / float(izlenen.paket_miktari)
+    s.merge(FiyatGozlemi(izlenen_id=izlenen.id, tarih=tarih, fiyat=round(fiyat, 2), birim_fiyat=round(birim, 4)))
+
+
+def bugun_okundu_mu(s: Session, izlenen_id: int, tarih: date) -> bool:
+    return s.get(FiyatGozlemi, (izlenen_id, tarih)) is not None
+
+
+def dis_seri(s: Session, kaynak: str, baz: Ay | None = None, en_cok_tasima: int = 3) -> dict:
+    """Bir dış kaynağın aylık endeksi. Ürünler EŞİT ağırlıklıdır (kullanıcının
+    harcama payları değil); bu yüzden kişisel endeksle aynı şey değildir.
+    `baz` verilir ve seride varsa o ay = 100 olacak şekilde yeniden bazlanır."""
+    bilgi = KAYNAKLAR[kaynak]
+    rows = s.execute(
+        select(FiyatGozlemi.izlenen_id, FiyatGozlemi.tarih, FiyatGozlemi.birim_fiyat)
+        .join(IzlenenUrun)
+        .where(IzlenenUrun.kaynak == kaynak)
+    ).all()
+    gozlemler = [Gozlem(i, t, float(b), 1.0) for i, t, b in rows]
+    urunler = {g.urun_id for g in gozlemler}
+    agirlik = {u: 1 / len(urunler) for u in urunler} if urunler else {}
+    noktalar = endeks.kisisel_endeks(gozlemler, agirlik, en_cok_tasima) if gozlemler else []
+    ham = {n.ay: n.endeks for n in noktalar}
+    bazlandi = bool(baz and baz in ham)
+    seri = endeks.yeniden_bazla(ham, baz) if bazlandi else ham
+    yillik = endeks.yillik_degisim(seri)
+    aylar = []
+    for n in noktalar:
+        aylar.append(
+            {
+                "ay": f"{n.ay[0]}-{n.ay[1]:02d}",
+                "endeks": round(seri[n.ay], 2),
+                "aylik_yuzde": None if n.aylik_degisim is None else round(n.aylik_degisim, 2),
+                "yillik_yuzde": _yuvarla(yillik.get(n.ay)),
+                "kapsama": round(n.kapsama, 3),
+            }
+        )
+    return {
+        "kaynak": kaynak,
+        "ad": bilgi["ad"],
+        "tur": bilgi["tur"],
+        "not": bilgi["not"],
+        "agirlik": "eşit ağırlıklı",
+        "urun_sayisi": len(urunler),
+        "gozlem_sayisi": len(gozlemler),
+        "baz": f"{baz[0]}-{baz[1]:02d} = 100" if bazlandi else "serinin ilk ayı = 100",
+        "aylar": aylar,
+    }
+
+
+def dis_seriler(s: Session, en_cok_tasima: int = 3) -> list[dict]:
+    """Veri olan her dış kaynağın serisi; kişisel serinin ilk ayına bazlanır (mümkünse)."""
+    kisisel = endeks.kisisel_endeks(gozlemleri_yukle(s), en_cok_tasima=en_cok_tasima)
+    baz = kisisel[0].ay if kisisel else None
+    sonuc = []
+    for kaynak in KAYNAKLAR:
+        seri = dis_seri(s, kaynak, baz, en_cok_tasima)
+        if seri["gozlem_sayisi"]:
+            sonuc.append(seri)
+    return sonuc
