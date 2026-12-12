@@ -37,6 +37,15 @@ uvicorn sepet.api:app --reload        # http://localhost:8000/docs
 cd frontend && npm install && npm run dev   # http://localhost:3000
 ```
 
+**Windows (PowerShell):** 2. adımda sanal ortamı şöyle aç; diğer komutlar aynıdır. `py -0p` kurulu Python sürümlerini listeler, 3.11 ya da üstünü seç.
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+Betik çalıştırma engellenirse önce `Set-ExecutionPolicy -Scope Process RemoteSigned` yaz.
+
 Panel resmî seri olarak `.env` içindeki `GIDA_SERI_KODU` değerini kullanır. Örnek veriyi panelde görmek için geçici olarak `GIDA_SERI_KODU=ORNEK.GIDA.UYDURMA` yaz.
 
 ## Açık fiş verisiyle demo
