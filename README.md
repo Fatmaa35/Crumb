@@ -79,6 +79,10 @@ docs/                       tasarım ve veri erişimi notları
 data/ornek/                 uydurma örnek veri
 ```
 
+## Benzer çalışmalar
+
+[birtohum/sepet-enflasyonu](https://github.com/birtohum/sepet-enflasyonu) tek bir zincirin sitesindeki 83 ürünün raf fiyatını her gün toplayıp eşit ağırlıklı bir endeks çıkarıyor ve genel TÜFE ile karşılaştırıyor. Yani "markette raf fiyatları ne yaptı?" sorusunu soruyor. Sepet Takip ise "benim ödediğim fiyatlar ne yaptı?" sorusunu soruyor: veri kendi fişlerin, ağırlıklar kendi harcaman, karşılaştırma TÜİK'in gıda endeksiyle. Hiçbir siteden fiyat toplamadığı için sitelerin kullanım koşullarına bağlı değil. İki yaklaşım birbirini tamamlıyor.
+
 ## Veri kaynağı ve atıf
 
 Resmî fiyat endeksi: TÜİK, TCMB Elektronik Veri Dağıtım Sistemi (EVDS) üzerinden. Bu proje TCMB ya da TÜİK ile bağlantılı değildir.

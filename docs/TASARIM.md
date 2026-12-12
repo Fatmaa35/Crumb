@@ -38,9 +38,10 @@ Ayrıntı: [VERI_ERISIMI.md](VERI_ERISIMI.md). Kısaca: marketfiyati.org.tr'nin 
 **Sonraki adımlar, önerilen sırayla:**
 1. Gerçek veri: 2-3 ay kendi fişlerini gir, EVDS anahtarını al, gıda seri kodunu doğrula.
 2. Çok satırlı fiş formu ve ürün adı otomatik tamamlama (aynı ürünün farklı adlarla girilmesini önler).
-3. G6 ürün katkısı ve G7 küçülmeflasyon.
-4. Alembic ile şema göçleri (şema oturunca).
-5. G8 fiş fotoğrafı (OCR) ve stretch işler.
+3. Karşılaştırmayı yalnız gıda kategorileriyle yapma ve fiş girişinde uç değer uyarısı.
+4. G6 ürün katkısı ve G7 küçülmeflasyon.
+5. Alembic ile şema göçleri (şema oturunca).
+6. G8 fiş fotoğrafı (OCR) ve stretch işler.
 
 **Kapsam dışı:** çok kullanıcılı hesaplar, kimlik doğrulama, mobil uygulama, marketfiyati'den toplama (izin gelmedikçe).
 
@@ -119,4 +120,20 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 ## 10. Doğrulanmamış noktalar
 
 - EVDS 3 istek biçimi ve yeni gıda serisinin kodu canlı olarak denenmedi (bu ortamdan EVDS'ye erişilemedi).
-- GitHub'da benzer amaçlı açık bir proje var (birtohum/sepet-enflasyonu); içeriği okunamadı. Bu projenin farkı: koşullara uygun veri kaynağı, kendi fişlerinden ölçüm ve kapsama oranıyla dürüst raporlama. Yayımlamadan önce o projeye bakıp README'de farkı netleştirmek iyi olur.
+
+## 11. Benzer çalışma: birtohum/sepet-enflasyonu
+
+12 Aralık 2026'da README'si okundu. Tek zincirin (ŞOK) sitesinden 83 ürünün raf fiyatını GitHub Actions ile her gün topluyor, İzmir Büyükşehir'in hal fiyatı açık verisini (CC BY 4.0) ekliyor, eşit ağırlıklı geometrik ortalama (Jevons) ile günlük zincirliyor ve genel TÜFE ile karşılaştırıyor. Veri toplama Kasım 2026'da başlamış.
+
+| | sepet-enflasyonu | Sepet Takip |
+|---|---|---|
+| Soru | Markette raf fiyatı ne yaptı? | Benim ödediğim fiyat ne yaptı? |
+| Veri | Bir zincirin sitesinden günlük toplama | Kendi fişlerin |
+| Koşullar | "Yasak bulunamadı" gerekçesiyle topluyor | Toplama yok, koşullara bağlı değil |
+| Ağırlık | Eşit (Jevons) | Kendi harcama payın (Laspeyres) |
+| Resmî karşılaştırma | Genel TÜFE | TÜİK gıda endeksi |
+| Arayüz | Statik site | API + Next.js panel |
+
+Bu karşılaştırmadan alınan iki ders:
+- Onların günlük uç değer kuralı (3 katından fazla artış ya da üçte birden fazla düşüş veri hatası sayılıyor) mantıklı. Fiş girişinde de, ürünün önceki medyanına göre böyle bir sıçrama varsa uyarı göstermek iyi olur (sonraki adım).
+- Sepette temizlik ve kişisel bakım gibi gıda dışı ürünler varsa gıda endeksiyle karşılaştırma yanıltır. Karşılaştırmayı yalnız gıda kategorileriyle yapmak öncelik kazanmalı (sonraki adım).
