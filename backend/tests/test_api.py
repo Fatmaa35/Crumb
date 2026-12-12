@@ -74,3 +74,16 @@ def test_ayni_urun_farkli_birimle_reddedilir(istemci_ve_oturum):
 def test_fis_yoksa_endeks_bos(istemci_ve_oturum):
     c, _ = istemci_ve_oturum
     assert c.get("/endeks").json()["aylar"] == []
+
+
+def test_seriler_ucu_bos_ve_dolu(istemci_ve_oturum):
+    c, Oturum = istemci_ve_oturum
+    assert c.get("/seriler").json() == []
+    from datetime import date
+
+    with Oturum.begin() as s:
+        u = servis.izlenen_ekle(s, "izmir-hal", "DOMATES", "Domates", "kg")
+        servis.fiyat_yaz(s, u, date(2026, 1, 2), 30)
+        servis.fiyat_yaz(s, u, date(2026, 2, 2), 33)
+    [seri] = c.get("/seriler").json()
+    assert seri["tur"] == "hal" and [a["endeks"] for a in seri["aylar"]] == [100.0, 110.0]

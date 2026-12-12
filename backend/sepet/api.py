@@ -12,7 +12,7 @@ from .ayarlar import ayarlar
 from .modeller import Urun
 from .veritabani import oturum
 
-app = FastAPI(title="Sepet Takip", version="0.1.0")
+app = FastAPI(title="Sepet Takip", version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"])
 
 
@@ -60,3 +60,10 @@ def endeks(seri: str | None = None, s: Session = Depends(oturum)) -> dict:
     """Kişisel endeks ve resmî gıda endeksi, ikisi de ilk ay = 100."""
     kod = seri or ayarlar.gida_seri_kodu
     return {"resmi_seri": kod, "aylar": servis.karsilastirma(s, kod, ayarlar.en_cok_tasima_ay)}
+
+
+@app.get("/seriler")
+def seriler(s: Session = Depends(oturum)) -> list[dict]:
+    """Raf ve hal fiyatı serileri. Kişisel endeksten ayrıdır; her biri kaynağı,
+    ağırlık yöntemi ve kapsamıyla gelir. Mümkünse kişisel serinin ilk ayı = 100."""
+    return servis.dis_seriler(s, ayarlar.en_cok_tasima_ay)

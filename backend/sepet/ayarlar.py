@@ -13,6 +13,10 @@ class Ayarlar(BaseSettings):
     # TÜİK gıda endeksinin EVDS seri kodu. Kodu EVDS'de aratıp buraya yaz (README).
     gida_seri_kodu: str | None = None
     en_cok_tasima_ay: int = 3
+    # Dış kaynak toplayıcıları. Kimliğe istersen iletişim bilgisi ekle (README).
+    toplayici_kimligi: str = "sepet-takip/0.2 (kisisel fiyat takibi, ticari degil)"
+    toplayici_bekleme_sn: float = 5.0
+    sok_en_cok_urun: int = 40
 
 
 ayarlar = Ayarlar()

@@ -1,5 +1,6 @@
 import Grafik from "./Grafik";
-import { endeksGetir } from "../lib/api";
+import DisSeriler from "./DisSeriler";
+import { endeksGetir, serilerGetir } from "../lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function AnaSayfa() {
     return <p>API'ye ulaşılamadı. Arka ucun çalıştığından emin ol (README).</p>;
   }
   const { aylar, resmi_seri } = veri;
+  const seriler = await serilerGetir().catch(() => []);
   if (aylar.length === 0) return <p>Henüz fiş yok. <a href="/fis-ekle">İlk fişi ekle</a> ya da örnek veriyi yükle.</p>;
 
   const son = aylar[aylar.length - 1];
@@ -48,6 +50,7 @@ export default async function AnaSayfa() {
           ))}
         </tbody>
       </table>
+      <DisSeriler seriler={seriler} />
     </>
   );
 }

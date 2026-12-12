@@ -16,3 +16,21 @@ export async function endeksGetir(): Promise<{ resmi_seri: string | null; aylar:
   if (!yanit.ok) throw new Error(`API hatası: ${yanit.status}`);
   return yanit.json();
 }
+
+export type DisSeri = {
+  kaynak: string;
+  ad: string;
+  tur: "raf" | "hal";
+  not: string;
+  agirlik: string;
+  urun_sayisi: number;
+  gozlem_sayisi: number;
+  baz: string;
+  aylar: { ay: string; endeks: number; aylik_yuzde: number | null; yillik_yuzde: number | null; kapsama: number }[];
+};
+
+export async function serilerGetir(): Promise<DisSeri[]> {
+  const yanit = await fetch(`${API_URL}/seriler`, { cache: "no-store" });
+  if (!yanit.ok) return []; // ek seriler isteğe bağlı; yoksa sayfa yine çalışır
+  return yanit.json();
+}
