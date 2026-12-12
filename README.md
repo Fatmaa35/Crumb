@@ -6,7 +6,7 @@ Kendi market fişlerinden **kişisel sepet enflasyonunu** hesaplar ve TÜİK'in 
 
 - **Hesap:** Fiş satırlarından birim fiyat (TL/kg, TL/l, TL/adet), aylık medyan fiyat, harcama ağırlıklı zincirleme endeks. Yöntem: [docs/TASARIM.md](docs/TASARIM.md#7-hesap-yöntemi).
 - **Dürüst raporlama:** Her ay için "kapsama" gösterilir: sepetin ne kadarı o ay gerçekten fişte görüldü.
-- **Veri kaynakları:** Kendi fişlerin ve TCMB EVDS üzerinden TÜİK gıda endeksi. İsteğe bağlı ek seriler: ŞOK raf fiyatı ve İzmir hal fiyatı (toptan), kişisel endeksten ayrı gösterilir. marketfiyati.org.tr, Migros, A101 ve BİM'den veri **çekilmiyor**, çünkü kullanım koşulları bunu yasaklıyor. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
+- **Veri kaynakları:** Kendi fişlerin ve TCMB EVDS üzerinden TÜİK gıda endeksi. İsteğe bağlı ek seriler: ŞOK raf fiyatı ve İzmir hal fiyatı (toptan), kişisel endeksten ayrı gösterilir. Demo için açık bir fiş veri seti (Belçika, 2021-2022) hazır gelir. marketfiyati.org.tr, Migros, A101 ve BİM'den veri **çekilmiyor**, çünkü kullanım koşulları bunu yasaklıyor. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
 
 Yığın: Python (FastAPI, SQLAlchemy), PostgreSQL, Next.js.
 
@@ -38,6 +38,40 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 ```
 
 Panel resmî seri olarak `.env` içindeki `GIDA_SERI_KODU` değerini kullanır. Örnek veriyi panelde görmek için geçici olarak `GIDA_SERI_KODU=ORNEK.GIDA.UYDURMA` yaz.
+
+## Açık fiş verisiyle demo
+
+Kendi fişlerin birikene kadar sistemi gerçek fişlerle görmek için açık bir veri seti kullanılabilir: Belçika ve Hollanda'da 5 hanenin 2021-2022 market fişleri ([Zenodo, CC BY 4.0](https://doi.org/10.5281/zenodo.20846790)). Karşılaştırma Eurostat'ın Belçika gıda endeksiyle yapılır. Fiyatlar euro'dur ve Türkiye için anlam taşımaz; ayrıntı [data/demo/OKUBENI.md](data/demo/OKUBENI.md).
+
+```bash
+# Demo için ayrı bir veritabanı kullan, kendi verinle karışmasın
+createdb -h localhost -U sepet sepet_demo   # ya da: docker compose exec db createdb -U sepet sepet_demo
+export DATABASE_URL=postgresql+psycopg://sepet:sepet@localhost:5432/sepet_demo
+
+sepet veritabani-kur
+sepet fis-yukle ../data/demo/hane2_fisler.csv
+sepet resmi-yukle ../data/demo/eurostat_be_gida_icecek.csv --kod EUROSTAT.BE.CP01 \
+  --ad "Belçika HICP gıda ve alkolsüz içecekler" --kaynak "Eurostat prc_hicp_midx, 2015=100"
+sepet rapor --seri EUROSTAT.BE.CP01
+```
+
+Panelde görmek için API'yi aynı `DATABASE_URL` ile başlat ve `.env` içinde geçici olarak `GIDA_SERI_KODU=EUROSTAT.BE.CP01` yaz. Başka bir haneyi denemek için:
+
+```bash
+sepet demo-donustur --girdi ../data/demo/kaynak/viaene_DATA_GROCERIES_H1-5.csv --hane 3 --cikti hane3.csv
+```
+
+Beklenen çıktı (2. hane):
+
+```
+       Ay   Kişisel   Aylık %  Yıllık %     Resmî   Aylık %  Yıllık %   Kapsama
+  2021-11     100.0         -         -     100.0         -      0.32   18%
+  2021-12     100.0       0.0         -    100.86      0.86      1.37   34%
+  2022-01     100.7       0.7         -    101.54      0.67      2.48   50%
+  2022-02    100.69     -0.01         -     102.9      1.34      4.07   24%
+```
+
+Kapsama düşük: hane aynı ürünü iki ayda birden az almış. Bu, gerçek fiş verisinin tipik hali ve kapsamanın neden gösterildiğini açıklıyor.
 
 ## Gerçek veriye geçiş
 
@@ -103,10 +137,12 @@ backend/sepet/api.py        FastAPI uçları: /fisler, /urunler, /endeks, /seril
 backend/sepet/cli.py        komut satırı: sepet ...
 backend/sepet/evds.py       TCMB EVDS istemcisi
 backend/sepet/toplayici/    ŞOK ve İzmir hal toplayıcıları, kibar HTTP istemcisi
+backend/sepet/demo.py       açık fiş veri setini fiş CSV biçimine çevirir
 backend/sepet/modeller.py   veri modeli
 frontend/                   Next.js panel
 docs/                       tasarım ve veri erişimi notları
 data/ornek/                 uydurma örnek veri
+data/demo/                  gerçek açık fiş verisi (Belçika) ve Eurostat serisi
 ```
 
 ## Benzer çalışmalar
@@ -121,7 +157,11 @@ Hal fiyatları: İzmir Büyükşehir Belediyesi Açık Veri Portalı, [CC BY 4.0
 
 Raf fiyatları: ŞOK Marketler'in herkese açık ürün sayfaları; yalnız kişisel endeks hesabında kullanılır, yeniden yayımlanmaz.
 
-Bu proje TCMB, TÜİK, İzmir Büyükşehir Belediyesi ya da ŞOK ile bağlantılı değildir.
+Demo fişleri: Viaene, E. (2026), *(Un)designing a Grocery Prediction Algorithm*, Zenodo, [doi:10.5281/zenodo.20846790](https://doi.org/10.5281/zenodo.20846790), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Bu projenin biçimine çevrildi; değişiklikler [data/demo/OKUBENI.md](data/demo/OKUBENI.md) içinde.
+
+Demo karşılaştırma serisi: Eurostat (HICP, `prc_hicp_midx`). Eurostat bu türetilmiş kullanımdan sorumlu değildir.
+
+Bu proje TCMB, TÜİK, Eurostat, İzmir Büyükşehir Belediyesi ya da ŞOK ile bağlantılı değildir.
 
 ## Geliştirici
 

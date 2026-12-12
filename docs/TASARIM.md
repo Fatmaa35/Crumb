@@ -124,6 +124,7 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 | K12 | Ek seriler eşit ağırlıklı | İzlenen raf ürünleri kullanıcının harcamasıyla eşleşmiyor; uydurma ağırlık vermek yanıltır | Ek seri, kişisel sepetin bileşimini yansıtmaz |
 | K13 | Fiyat belirsizse kayıt yok | Sayfada eski fiyat + kampanya fiyatı gibi iki değer varsa tahmin yürütmek yanlış veri üretir | Bazı günler boş kalır; taşıma kuralı bunu kapatır |
 | K14 | Toplayıcı kategori taramıyor | Kullanım koşullarına ve siteye saygı; az ve seçilmiş ürün yeterli | Ürün listesini kullanıcı elle kuruyor |
+| K15 | Demo için Türkiye dışı açık fiş verisi | Türkiye'den açık lisanslı, tarihli ve satır satır fiş verisi bulunamadı (Aralık 2026). Roboflow'da bakılan fiş setleri nesne algılama için etiketlenmiş fiş görüntüleri (ör. tarih alanının kutusu), ürün ve fiyat metni yok; CORD gibi OCR setlerinde tarih yok; Open Prices'ta (ODbL) Türkiye'den yalnız 31 fiyat var | Demo euro ve 2021-2022 fiyatlarıyla; Türkiye için sonuç çıkarılamaz. Demo ayrı veritabanında tutulur, karşılaştırma aynı ülkenin resmî serisiyle (Eurostat) yapılır |
 
 ## 9. Bilinen sınırlar
 
@@ -131,6 +132,8 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 - **Ürün eşleme:** "Süt 1 L" ile "Süt 1lt" farklı ürün sayılır. Otomatik tamamlama (sonraki adım) bunu azaltır.
 - **Raf fiyatı ödenen fiyat değil:** ŞOK sitesindeki fiyat kampanyalı olabilir, şubeye göre değişebilir. Hal fiyatı toptandır. İkisi de "senin enflasyonun" değildir; yalnız bağlam verir.
 - **Kategori farkı:** Kişisel sepette temizlik ürünü varsa TÜİK gıda endeksiyle birebir aynı şeyi ölçmez. Karşılaştırma yalnız gıda kategorileriyle yapılırsa daha adil olur (sonraki adım).
+
+- **Demo verisi:** Açık fiş setindeki hanelerin ülkesi kaynakta yazmıyor; 2 numaralı hanenin Belçika'da olduğu mağaza adlarından tahmin ediliyor. Paket miktarı ürün adından okunuyor; okunamayan ürünler adet sayılıyor. Bu birim fiyatın düzeyini etkiler, aynı ürünün aylar arası değişimini etkilemez.
 
 ## 10. Doğrulanmamış noktalar
 

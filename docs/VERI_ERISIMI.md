@@ -50,6 +50,20 @@ Kural: robots.txt tek başına izin değildir. Her sitenin kullanım koşulları
 
 Hal fiyatları **toptandır**; markette ödenen fiyat değildir. Bu yüzden ayrı seri olarak, bu notla gösterilir.
 
+## Açık fiş veri setleri (12 Aralık 2026'da bakıldı)
+
+Amaç: kendi fişler birikene kadar sistemi gerçek fiş verisiyle göstermek.
+
+| Kaynak | İçerik | Lisans | Karar |
+|---|---|---|---|
+| Viaene, Zenodo [doi:10.5281/zenodo.20846790](https://doi.org/10.5281/zenodo.20846790) | 5 hane (Belçika, Hollanda), Kas 2021 - Şub 2022, 1.709 fiş satırı: ürün, adet, birim ve toplam fiyat, tarih, mağaza, kampanya | CC BY 4.0 | **Demo olarak kullanılıyor** (`data/demo/`) |
+| Eurostat HICP (`prc_hicp_midx`) | Belçika gıda ve alkolsüz içecekler endeksi | Kaynak gösterilerek serbest | Demo karşılaştırma serisi |
+| Open Food Facts, Open Prices | Gönüllülerin fiş ve raf etiketinden girdiği fiyatlar; tarih, barkod, ülke, kanıt türü (fiş ya da etiket). Günlük döküm | ODbL (görseller CC BY-SA 4.0) | Türkiye'den yalnız 31 fiyat var (12 Ara 2026). Demo için yetersiz; Türkiye verisi büyürse ayrı seri olarak eklenebilir |
+| Roboflow Universe fiş setleri | Nesne algılama için etiketlenmiş fiş görüntüleri (ör. Türkçe "tarih" alanı kutusu) | Çoğu CC BY 4.0 | Satır satır ürün ve fiyat metni yok. Fiş fotoğrafından okuma özelliği yapılırsa eğitim verisi olarak işe yarayabilir |
+| CORD (Clova, Endonezya) | Fiş görüntüsü ve ürün, fiyat etiketleri | CC BY 4.0 | Tarih yok; endeks için kullanılamaz |
+
+Türkiye'den açık lisanslı, tarihli ve satır satır bir fiş veri seti bulunamadı.
+
 ## Bu yüzden projenin veri kaynakları
 
 1. **Kendi fişlerin:** CSV ya da form ile. Veri senin; hiçbir koşula takılmaz.
@@ -72,6 +86,9 @@ Konu: marketfiyati.org.tr verisinin ticari olmayan bir öğrenci projesinde kull
 ## Kaynaklar
 
 - Migros "Kullanım Koşulları ve Gizlilik", A101 "Üyelik Sözleşmesi", BİM "Kullanım Şartları", ŞOK "Kullanım Koşulları" ve "Yasal Uyarı" sayfaları ile dört sitenin robots.txt dosyaları (12 Aralık 2026'da okundu)
+- [Viaene grocery receipts, Zenodo](https://doi.org/10.5281/zenodo.20846790) ve [kod deposu](https://github.com/EmiliaViaene/Un-designing-a-Grocery-Prediction-Algorithm)
+- [Open Prices veri seti](https://huggingface.co/datasets/openfoodfacts/open-prices) ve [veri kılavuzu](https://github.com/openfoodfacts/open-prices/blob/main/docs/guides/data.md)
+- [Eurostat yeniden kullanım politikası](https://ec.europa.eu/eurostat/about-us/policies/copyright)
 - [İzmir BB açık veri lisansı](https://acikveri.bizizmir.com/en/license) ve [hal fiyatları veri seti](https://acikveri.bizizmir.com/en/dataset/sebze-ve-meyve-hal-fiyatlari)
 
 - marketfiyati.org.tr: "Kullanım Koşulları", "Sıkça Sorulan Sorular" sayfaları ve robots.txt (12 Aralık 2026'da okundu)
