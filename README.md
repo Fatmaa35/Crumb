@@ -10,6 +10,23 @@ Kendi market fişlerinden **kişisel sepet enflasyonunu** hesaplar ve TÜİK'in 
 
 Yığın: Python (FastAPI, SQLAlchemy), PostgreSQL, Next.js.
 
+## Ekran görüntüleri
+
+Kişisel sepet ve karşılaştırma serisi (uydurma örnek veriyle, gerçek fiyat değildir):
+
+![Panel: uydurma örnek veriyle endeks grafiği ve aylık tablo](docs/ekran/panel.png)
+
+| Belçika demosu (gerçek fişler, Eurostat) | Fiş ekleme |
+|---|---|
+| ![Panel: Belçika fişleri ve Eurostat gıda endeksi](docs/ekran/panel-belcika-demo.png) | ![Fiş satırı ekleme formu](docs/ekran/fis-ekle.png) |
+
+<details>
+<summary>API belgeleri (/docs)</summary>
+
+![FastAPI belge sayfası](docs/ekran/api-belgeleri.png)
+
+</details>
+
 ## Hızlı başlangıç
 
 Gerekenler: Python 3.11+, Node 20+, Docker (ya da yerel PostgreSQL).
