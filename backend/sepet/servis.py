@@ -82,6 +82,10 @@ def resmi_seri_oku(s: Session, kod: str) -> dict[Ay, float]:
     return {(a.year, a.month): float(d) for a, d in rows}
 
 
+def _yuvarla(x: float | None) -> float | None:
+    return None if x is None else round(x, 2)
+
+
 def karsilastirma(s: Session, seri_kod: str | None, en_cok_tasima: int = 3) -> list[dict]:
     """Kişisel endeks ve (varsa) resmî seri, ikisi de kişisel serinin ilk ayı = 100."""
     kisisel = endeks.kisisel_endeks(gozlemleri_yukle(s), en_cok_tasima=en_cok_tasima)
@@ -91,6 +95,9 @@ def karsilastirma(s: Session, seri_kod: str | None, en_cok_tasima: int = 3) -> l
         baz = kisisel[0].ay
         if baz in ham:
             resmi = endeks.yeniden_bazla(ham, baz)
+
+    kisisel_yillik = endeks.yillik_degisim({n.ay: n.endeks for n in kisisel})
+    resmi_yillik = endeks.yillik_degisim(resmi)
 
     satirlar = []
     for n in kisisel:
@@ -105,6 +112,8 @@ def karsilastirma(s: Session, seri_kod: str | None, en_cok_tasima: int = 3) -> l
                 "kapsama": round(n.kapsama, 3),
                 "resmi_endeks": None if r is None else round(r, 2),
                 "resmi_aylik_yuzde": None if (r is None or not r_onceki) else round((r / r_onceki - 1) * 100, 2),
+                "kisisel_yillik_yuzde": _yuvarla(kisisel_yillik.get(n.ay)),
+                "resmi_yillik_yuzde": _yuvarla(resmi_yillik.get(n.ay)),
             }
         )
     for sat in satirlar:

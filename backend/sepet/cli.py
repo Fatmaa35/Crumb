@@ -57,14 +57,15 @@ def rapor(args) -> None:
     if not satirlar:
         print("Henüz fiş yok.")
         return
-    print(f"{'Ay':8} {'Kişisel':>8} {'Aylık %':>8} {'Resmî':>8} {'Aylık %':>8} {'Kapsama':>8}")
-    bos = "-"
+    sutunlar = [
+        ("Ay", "ay"), ("Kişisel", "kisisel_endeks"), ("Aylık %", "kisisel_aylik_yuzde"),
+        ("Yıllık %", "kisisel_yillik_yuzde"), ("Resmî", "resmi_endeks"), ("Aylık %", "resmi_aylik_yuzde"),
+        ("Yıllık %", "resmi_yillik_yuzde"),
+    ]
+    print(" ".join(f"{b:>9}" for b, _ in sutunlar) + "   Kapsama")
     for r in satirlar:
-        print(
-            f"{r['ay']:8} {r['kisisel_endeks']:8.2f} {r['kisisel_aylik_yuzde'] if r['kisisel_aylik_yuzde'] is not None else bos:>8} "
-            f"{r['resmi_endeks'] if r['resmi_endeks'] is not None else bos:>8} "
-            f"{r['resmi_aylik_yuzde'] if r['resmi_aylik_yuzde'] is not None else bos:>8} {r['kapsama']:8.0%}"
-        )
+        hucreler = ["-" if r[k] is None else r[k] for _, k in sutunlar]
+        print(" ".join(f"{h:>9}" for h in hucreler) + f"   {r['kapsama']:.0%}")
 
 
 def main(argv: list[str] | None = None) -> None:
