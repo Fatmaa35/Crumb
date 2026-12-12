@@ -1,0 +1,14 @@
+# Yerel geliştirme için yalnız veritabanı. Arka uç ve ön yüz README'deki komutlarla çalışır.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sepet
+      POSTGRES_PASSWORD: sepet
+      POSTGRES_DB: sepet
+    ports:
+      - "5432:5432"
+    volumes:
+      - sepet_veri:/var/lib/postgresql/data
+volumes:
+  sepet_veri:
