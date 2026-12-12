@@ -43,7 +43,9 @@ Ayrıntı: [VERI_ERISIMI.md](VERI_ERISIMI.md). Kısaca: marketfiyati.org.tr'nin 
 5. Alembic ile şema göçleri (şema oturunca).
 6. G8 fiş fotoğrafı (OCR) ve stretch işler.
 
-**Kapsam dışı:** çok kullanıcılı hesaplar, kimlik doğrulama, mobil uygulama, marketfiyati'den toplama (izin gelmedikçe).
+**Eklendi (ek seriler):** ŞOK raf fiyatı ve İzmir hal fiyatı toplayıcıları, `/seriler` ucu, paneldeki "Ek fiyat serileri" bölümü. Hangi sitenin neden dışarıda kaldığı: `VERI_ERISIMI.md`.
+
+**Kapsam dışı:** çok kullanıcılı hesaplar, kimlik doğrulama, mobil uygulama, marketfiyati'den toplama (izin gelmedikçe), kullanım koşulları otomatik erişimi yasaklayan sitelerden toplama (Migros, A101, BİM).
 
 ## 5. Mimari
 
@@ -80,7 +82,13 @@ fis_satiri(id, fis_id → fis, urun_id → urun,
            adet > 0, paket_miktari > 0, tutar ≥ 0)
 resmi_seri(kod PK, ad, kaynak)
 resmi_gozlem(seri_kod → resmi_seri, ay, deger)  PK(seri_kod, ay)
+izlenen_urun(id, kaynak ∈ {sok, izmir-hal}, dis_kimlik, ad, birim, paket_miktari)
+                                                UNIQUE(kaynak, dis_kimlik)
+fiyat_gozlemi(izlenen_id → izlenen_urun, tarih, fiyat, birim_fiyat)
+                                                PK(izlenen_id, tarih)
 ```
+
+Dış fiyatlar fiş tablolarıyla hiçbir bağ kurmaz. Bu bilerek yapıldı: raf ya da hal fiyatı yanlışlıkla kişisel endekse giremez.
 
 Birim fiyat saklanmaz, `tutar / (adet × paket_miktari)` olarak hesaplanır. Böylece ham veri tek doğruluk kaynağı kalır. Tutarlar `Numeric` tutulur, kayan nokta hatası veritabanına girmez.
 
@@ -96,6 +104,8 @@ Birim fiyat saklanmaz, `tutar / (adet × paket_miktari)` olarak hesaplanır. Bö
 
 Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` içinde.
 
+**Ek seriler (raf, hal):** Aynı yöntem (aylık medyan, en çok 3 ay taşıma, zincirleme) kullanılır, iki farkla: ürünler **eşit ağırlıklıdır** ve birim fiyat `fiyat / paket_miktari` olarak kayıt anında hesaplanır. Seri, mümkünse kişisel serinin ilk ayı = 100 olacak şekilde ölçeklenir; o ayda veri yoksa kendi ilk ayı = 100 kalır ve bu, yanıttaki `baz` alanında yazar.
+
 ## 8. Kararlar ve nedenleri
 
 | No | Karar | Neden | Bedeli |
@@ -110,16 +120,23 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 | K8 | Grafik için kütüphane yok, düz SVG | Tek grafik için bağımlılık eklemeye değmez | Etkileşim (fareyle değer görme) yok |
 | K9 | API testleri SQLite, uçtan uca çalıştırma PostgreSQL | Testler hızlı ve kurulum gerektirmeden CI'da çalışır | SQLite'ın PostgreSQL'den farklı davrandığı yerler testte yakalanmaz; README'deki uçtan uca adım bunu kapatır |
 | K10 | Resmî seri kodu ayarda | TÜİK 2026'da baz yılını ve kodları değiştirdi; kod sabitlenirse sessizce bozulur | İlk kurulumda kodu bir kez aramak gerekiyor |
+| K11 | Raf ve hal fiyatları ayrı tablolarda, ayrı seri | Kullanıcıya dürüst olmak: ödediği fiyatla rafta görülen fiyat ya da toptan fiyat aynı şey değil | Panelde üç seri yan yana durur, tek bir "gerçek enflasyon" rakamı yok |
+| K12 | Ek seriler eşit ağırlıklı | İzlenen raf ürünleri kullanıcının harcamasıyla eşleşmiyor; uydurma ağırlık vermek yanıltır | Ek seri, kişisel sepetin bileşimini yansıtmaz |
+| K13 | Fiyat belirsizse kayıt yok | Sayfada eski fiyat + kampanya fiyatı gibi iki değer varsa tahmin yürütmek yanlış veri üretir | Bazı günler boş kalır; taşıma kuralı bunu kapatır |
+| K14 | Toplayıcı kategori taramıyor | Kullanım koşullarına ve siteye saygı; az ve seçilmiş ürün yeterli | Ürün listesini kullanıcı elle kuruyor |
 
 ## 9. Bilinen sınırlar
 
 - **Küçük örneklem:** Bir hanenin ayda birkaç fişi istatistiksel olarak gürültülü. Kapsama oranı bunu görünür kılar; düşük kapsamalı aylar dikkatle okunmalı.
 - **Ürün eşleme:** "Süt 1 L" ile "Süt 1lt" farklı ürün sayılır. Otomatik tamamlama (sonraki adım) bunu azaltır.
+- **Raf fiyatı ödenen fiyat değil:** ŞOK sitesindeki fiyat kampanyalı olabilir, şubeye göre değişebilir. Hal fiyatı toptandır. İkisi de "senin enflasyonun" değildir; yalnız bağlam verir.
 - **Kategori farkı:** Kişisel sepette temizlik ürünü varsa TÜİK gıda endeksiyle birebir aynı şeyi ölçmez. Karşılaştırma yalnız gıda kategorileriyle yapılırsa daha adil olur (sonraki adım).
 
 ## 10. Doğrulanmamış noktalar
 
 - EVDS 3 istek biçimi ve yeni gıda serisinin kodu canlı olarak denenmedi (bu ortamdan EVDS'ye erişilemedi).
+- ŞOK ürün sayfasının ham HTML'i görülemedi. Okuyucu önce JSON-LD, sonra `itemprop="price"`, en son sayfa metnindeki tek fiyatı dener. İlk çalıştırma `sepet sok-cek --kuru` ile yapılmalı ve her ürün için okunan fiyat sitedekiyle karşılaştırılmalı.
+- İzmir portalının "Güncel" kaynağının alanları 2024 kaynağıyla aynı varsayıldı (TARIH, MAL_ADI, BIRIM, ORTALAMA_UCRET). `sepet hal-cek --kuru` ile doğrulanmalı.
 
 ## 11. Benzer çalışma: birtohum/sepet-enflasyonu
 
@@ -128,9 +145,9 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 | | sepet-enflasyonu | Sepet Takip |
 |---|---|---|
 | Soru | Markette raf fiyatı ne yaptı? | Benim ödediğim fiyat ne yaptı? |
-| Veri | Bir zincirin sitesinden günlük toplama | Kendi fişlerin |
-| Koşullar | "Yasak bulunamadı" gerekçesiyle topluyor | Toplama yok, koşullara bağlı değil |
-| Ağırlık | Eşit (Jevons) | Kendi harcama payın (Laspeyres) |
+| Veri | Bir zincirin sitesinden günlük toplama | Kendi fişlerin; ek olarak az sayıda ŞOK ürünü ve İzmir hal fiyatı, ayrı seriler halinde |
+| Koşullar | "Yasak bulunamadı" gerekçesiyle topluyor | Dört zincirin koşulları okundu; yalnız yasak olmayan ŞOK'tan, seçilmiş ürünler, yavaş ve kendini tanıtarak |
+| Ağırlık | Eşit (Jevons) | Fişlerde kendi harcama payın (Laspeyres); ek serilerde eşit |
 | Resmî karşılaştırma | Genel TÜFE | TÜİK gıda endeksi |
 | Arayüz | Statik site | API + Next.js panel |
 

@@ -20,11 +20,43 @@ Son kontrol: 12 Aralık 2026. Koşullar değişebilir; projeyi yayımlamadan ön
 - EVDS 2026 başında yenilendi (EVDS 3, evds3.tcmb.gov.tr). Bir açık kaynak istemci yeni servis adresini `https://evds3.tcmb.gov.tr/igmevdsms-dis/` olarak kullanıyor. İstek biçimi EVDS 2 kılavuzuna dayanıyor. **İlk canlı çalıştırmada doğrulanmalı**: bu geliştirme ortamından EVDS'ye bağlanılamadı.
 - **TÜİK 2026 değişikliği:** Ocak 2026'dan itibaren TÜFE 2025=100 bazına ve COICOP 2018 sınıflamasına geçti. Bir açık kaynak projenin notuna göre eski gıda serisi 2026-01'de bitiyor, yeni seriler `TP.TUKFIY2025.*` adıyla geliyor. Yeni gıda serisinin tam kodu doğrulanmadı; EVDS'de aratıp `GIDA_SERI_KODU` olarak verilmeli. 2026 öncesiyle karşılaştırmak gerekirse `endeks.zincirle` iki seriyi birleştirir.
 
+## Market siteleri (12 Aralık 2026'da okundu)
+
+Kural: robots.txt tek başına izin değildir. Her sitenin kullanım koşulları da okundu; otomatik erişimi ya da içeriği saklamayı yasaklayan siteden veri toplanmıyor.
+
+| Site | Kullanım koşulları | robots.txt | Karar |
+|---|---|---|---|
+| Migros (migros.com.tr) | "Kullanım Koşulları ve Gizlilik": içeriğe erişmek ya da kopyalamak için "deep-link", "page-scrape", "robot", "spider" veya başka otomatik araç kullanılamaz; içerik önceden açık onay olmadan kopyalanamaz | `/arama` kapalı, ürün sayfaları açık | **Toplanmıyor** |
+| A101 (a101.com.tr) | Üyelik Sözleşmesi m. 4.18: otomatik cihaz, program, algoritma ya da metodoloji ile içerik alınamaz; m. 4.12: içerik hiçbir amaçla kopyalanamaz | `/arama?` ve filtre adresleri kapalı | **Toplanmıyor.** Sözleşme üyeler için yazılmış, ama yasağın amacı açık |
+| BİM (bim.com.tr) | "Kullanım Şartları": site, içerik ve veritabanı BİM'in yazılı izni olmadan kopyalanamaz, saklanamaz, çoğaltılamaz; yalnız kişisel görüntüleme serbest | Genel olarak açık; ama bilinen yapay zekâ botları engelli, `ai-train=no` sinyali var | **Toplanmıyor.** Ayrıca sitede yalnız haftalık aktüel ürün fiyatları var, sepet için temsilî değil |
+| ŞOK (sokmarket.com.tr) | "Kullanım Koşulları" ve "Yasal Uyarı" sayfalarında otomatik erişim ya da kopyalama yasağı yok; yalnız "Tüm hakkı saklıdır" notu var | Yalnız `/arama` kapalı; ürün sayfaları açık | **Sınırlı toplama** (aşağıdaki kurallarla) |
+
+**ŞOK için kurallar** (`backend/sepet/toplayici/`):
+- Yalnız kullanıcının elle eklediği ürün sayfaları okunur. Kategori ya da arama taranmaz.
+- Her okumadan önce robots.txt'ye bakılır; izin yoksa okunmaz.
+- İstekler arasında en az 5 saniye beklenir, tek seferde en çok 40 ürün okunur, aynı gün aynı ürün ikinci kez okunmaz.
+- İstemci kendini tanıtır (`TOPLAYICI_KIMLIGI`). Giriş yapılmaz, çerez saklanmaz.
+- Site 403, 429 ya da 503 dönerse o günün toplaması hemen durur, yeniden denenmez.
+- Toplanan fiyatlar yeniden yayımlanmaz; yalnız endeks hesabında kullanılır.
+- ŞOK koşullarını değiştirir ve otomatik erişimi yasaklarsa toplayıcı kullanılmamalı. Koşullar ara sıra yeniden okunmalı.
+
+## Kamu fiyat verisi
+
+| Kaynak | Lisans | Karar |
+|---|---|---|
+| İzmir Büyükşehir Belediyesi, Sebze ve Meyve Hal Fiyatları (acikveri.bizizmir.com) | CC BY 4.0: kopyalama, işleme, ticari kullanım serbest; atıf zorunlu | **Kullanılıyor.** CKAN `datastore_search` API'si. "Güncel" kaynak: `6457c22a-7eb5-47ec-959f-ae23eb29d502`; yıllık arşivler ayrı kaynaklar (2024: `71ab2fea-…`, 2025: `1e5fd494-…`) |
+| İBB açık veri (data.ibb.gov.tr) | — | Aramada yalnız hal **tonaj** veri setine rastlandı; fiyat seti doğrulanmadı |
+| TÜİK, TCMB EVDS | Kaynak gösterilerek serbest | Kullanılıyor (yukarıda) |
+
+Hal fiyatları **toptandır**; markette ödenen fiyat değildir. Bu yüzden ayrı seri olarak, bu notla gösterilir.
+
 ## Bu yüzden projenin veri kaynakları
 
 1. **Kendi fişlerin:** CSV ya da form ile. Veri senin; hiçbir koşula takılmaz.
 2. **TÜİK gıda endeksi:** EVDS üzerinden, kaynak gösterilerek.
-3. **marketfiyati:** yalnız TÜBİTAK BİLGEM yazılı izin verirse. İzin gelirse yeni bir içe aktarma modülü eklenir; veri modeli (`magaza`, `urun`, gözlemler) buna hazır.
+3. **ŞOK raf fiyatları:** izleme listesindeki ürünler, ayrı seri olarak.
+4. **İzmir hal fiyatları:** toptan, ayrı seri olarak, CC BY 4.0 atfıyla.
+5. **marketfiyati:** yalnız TÜBİTAK BİLGEM yazılı izin verirse. İzin gelirse yeni bir içe aktarma modülü eklenir; veri modeli (`magaza`, `urun`, gözlemler) buna hazır.
 
 ## İzin isteği taslağı (gönderilmedi)
 
@@ -38,6 +70,9 @@ Konu: marketfiyati.org.tr verisinin ticari olmayan bir öğrenci projesinde kull
 > Fatma
 
 ## Kaynaklar
+
+- Migros "Kullanım Koşulları ve Gizlilik", A101 "Üyelik Sözleşmesi", BİM "Kullanım Şartları", ŞOK "Kullanım Koşulları" ve "Yasal Uyarı" sayfaları ile dört sitenin robots.txt dosyaları (12 Aralık 2026'da okundu)
+- [İzmir BB açık veri lisansı](https://acikveri.bizizmir.com/en/license) ve [hal fiyatları veri seti](https://acikveri.bizizmir.com/en/dataset/sebze-ve-meyve-hal-fiyatlari)
 
 - marketfiyati.org.tr: "Kullanım Koşulları", "Sıkça Sorulan Sorular" sayfaları ve robots.txt (12 Aralık 2026'da okundu)
 - [TÜBİTAK, "Zincir Market Fiyatlarına Anında Erişimin Önü Açıldı", 11 Şubat 2025](https://tubitak.gov.tr/tr/haber/zincir-market-fiyatlarina-aninda-erisimin-onu-acildi)

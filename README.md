@@ -6,7 +6,7 @@ Kendi market fişlerinden **kişisel sepet enflasyonunu** hesaplar ve TÜİK'in 
 
 - **Hesap:** Fiş satırlarından birim fiyat (TL/kg, TL/l, TL/adet), aylık medyan fiyat, harcama ağırlıklı zincirleme endeks. Yöntem: [docs/TASARIM.md](docs/TASARIM.md#7-hesap-yöntemi).
 - **Dürüst raporlama:** Her ay için "kapsama" gösterilir: sepetin ne kadarı o ay gerçekten fişte görüldü.
-- **Veri kaynakları:** Kendi fişlerin ve TCMB EVDS üzerinden TÜİK gıda endeksi. marketfiyati.org.tr'den veri **çekilmiyor**, çünkü kullanım koşulları yazılı izinsiz kopyalamayı yasaklıyor. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
+- **Veri kaynakları:** Kendi fişlerin ve TCMB EVDS üzerinden TÜİK gıda endeksi. İsteğe bağlı ek seriler: ŞOK raf fiyatı ve İzmir hal fiyatı (toptan), kişisel endeksten ayrı gösterilir. marketfiyati.org.tr, Migros, A101 ve BİM'den veri **çekilmiyor**, çünkü kullanım koşulları bunu yasaklıyor. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
 
 Yığın: Python (FastAPI, SQLAlchemy), PostgreSQL, Next.js.
 
@@ -57,6 +57,35 @@ TÜİK enflasyonu her ayın 3'ünde açıklar. Ayın 4'ünde çalışan bir cron
 0 9 4 * * cd /yol/sepet-takip/backend && .venv/bin/sepet evds-cek >> evds.log 2>&1
 ```
 
+## Ek fiyat serileri: ŞOK raf fiyatı ve İzmir hal fiyatı
+
+Bunlar senin fişlerinin yerine geçmez. Panelde "Ek fiyat serileri" başlığı altında, kişisel endeksten ayrı, kaynağı ve kapsamıyla gösterilir. Migros, A101 ve BİM'in kullanım koşulları otomatik erişimi ya da içerik saklamayı yasakladığı için bu sitelerden veri toplanmaz. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
+
+```bash
+# İzlenecek ürünleri bir kez ekle
+sepet izle-ekle --kaynak sok --adres https://www.sokmarket.com.tr/mis-pastorize-dogal-icme-sutu-1-l-p-6044 \
+    --ad "Mis süt 1 L" --birim l --miktar 1
+sepet izle-ekle --kaynak izmir-hal --ad DOMATES --birim kg     # ad, portaldaki MAL_ADI ile aynı olmalı
+sepet izlenenler
+
+# İlk sefer kuru çalıştır: okunan fiyatları sitedekiyle karşılaştır, sonra --kuru olmadan çalıştır
+sepet sok-cek --kuru
+sepet hal-cek --kuru --baslangic 2026-12-01
+
+sepet seriler        # ek serileri ayrı ayrı yazdırır
+```
+
+ŞOK toplayıcısı yalnız listedeki ürün sayfalarını okur, robots.txt'ye uyar, istekler arasında 5 saniye bekler, günde bir kez okur ve site "dur" derse (403, 429, 503) hemen durur. İstersen `.env` içinde `TOPLAYICI_KIMLIGI` değerine iletişim bilgini ekleyebilirsin; site sahibi sana ulaşabilir.
+
+Fiyat okunamazsa ya da sayfada iki farklı fiyat varsa (eski fiyat ve kampanya fiyatı gibi) o gün için kayıt yazılmaz; tahmin yürütülmez. ŞOK koşullarını değiştirip otomatik erişimi yasaklarsa toplayıcıyı kullanmayı bırak.
+
+Günlük cron örneği:
+
+```cron
+30 10 * * * cd /yol/sepet-takip/backend && .venv/bin/sepet sok-cek >> sok.log 2>&1
+0 11 * * *  cd /yol/sepet-takip/backend && .venv/bin/sepet hal-cek >> hal.log 2>&1
+```
+
 ## Testler
 
 ```bash
@@ -70,9 +99,10 @@ Hesap çekirdeği (`sepet/endeks.py`) el hesabıyla doğrulanmış testlerle kor
 ```
 backend/sepet/endeks.py     hesap çekirdeği (saf Python)
 backend/sepet/servis.py     veritabanı ile çekirdek arası katman
-backend/sepet/api.py        FastAPI uçları: /fisler, /urunler, /endeks
+backend/sepet/api.py        FastAPI uçları: /fisler, /urunler, /endeks, /seriler
 backend/sepet/cli.py        komut satırı: sepet ...
 backend/sepet/evds.py       TCMB EVDS istemcisi
+backend/sepet/toplayici/    ŞOK ve İzmir hal toplayıcıları, kibar HTTP istemcisi
 backend/sepet/modeller.py   veri modeli
 frontend/                   Next.js panel
 docs/                       tasarım ve veri erişimi notları
@@ -81,11 +111,17 @@ data/ornek/                 uydurma örnek veri
 
 ## Benzer çalışmalar
 
-[birtohum/sepet-enflasyonu](https://github.com/birtohum/sepet-enflasyonu) tek bir zincirin sitesindeki 83 ürünün raf fiyatını her gün toplayıp eşit ağırlıklı bir endeks çıkarıyor ve genel TÜFE ile karşılaştırıyor. Yani "markette raf fiyatları ne yaptı?" sorusunu soruyor. Sepet Takip ise "benim ödediğim fiyatlar ne yaptı?" sorusunu soruyor: veri kendi fişlerin, ağırlıklar kendi harcaman, karşılaştırma TÜİK'in gıda endeksiyle. Hiçbir siteden fiyat toplamadığı için sitelerin kullanım koşullarına bağlı değil. İki yaklaşım birbirini tamamlıyor.
+[birtohum/sepet-enflasyonu](https://github.com/birtohum/sepet-enflasyonu) tek bir zincirin sitesindeki 83 ürünün raf fiyatını her gün toplayıp eşit ağırlıklı bir endeks çıkarıyor ve genel TÜFE ile karşılaştırıyor. Yani "markette raf fiyatları ne yaptı?" sorusunu soruyor. Sepet Takip ise "benim ödediğim fiyatlar ne yaptı?" sorusunu soruyor: veri kendi fişlerin, ağırlıklar kendi harcaman, karşılaştırma TÜİK'in gıda endeksiyle. Ana seri fişlerden geldiği için sitelerin kullanım koşullarına bağlı değil. Ek olarak ŞOK raf fiyatı ve İzmir hal fiyatı ayrı seriler halinde gösterilebilir. İki yaklaşım birbirini tamamlıyor.
 
 ## Veri kaynağı ve atıf
 
-Resmî fiyat endeksi: TÜİK, TCMB Elektronik Veri Dağıtım Sistemi (EVDS) üzerinden. Bu proje TCMB ya da TÜİK ile bağlantılı değildir.
+Resmî fiyat endeksi: TÜİK, TCMB Elektronik Veri Dağıtım Sistemi (EVDS) üzerinden.
+
+Hal fiyatları: İzmir Büyükşehir Belediyesi Açık Veri Portalı, [CC BY 4.0](https://acikveri.bizizmir.com/en/license).
+
+Raf fiyatları: ŞOK Marketler'in herkese açık ürün sayfaları; yalnız kişisel endeks hesabında kullanılır, yeniden yayımlanmaz.
+
+Bu proje TCMB, TÜİK, İzmir Büyükşehir Belediyesi ya da ŞOK ile bağlantılı değildir.
 
 ## Geliştirici
 
