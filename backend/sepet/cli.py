@@ -177,6 +177,15 @@ def seriler(_args) -> None:
             print(f"  {a['ay']}  {a['endeks']:>8}  aylık % {aylik:>6}  kapsama {a['kapsama']:.0%}")
 
 
+def demo_donustur(args) -> None:
+    from . import demo
+
+    satirlar = demo.viaene_satirlari(Path(args.girdi), args.hane)
+    demo.fis_csv_yaz(satirlar, Path(args.cikti))
+    print(f"{args.hane}. hane: {len(satirlar)} satır {args.cikti} dosyasına yazıldı.")
+    print(f"Kaynak: {demo.KAYNAK_ATIF}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="sepet", description="Kişisel sepet enflasyonu takipçisi")
     alt = p.add_subparsers(required=True)
@@ -228,6 +237,12 @@ def main(argv: list[str] | None = None) -> None:
     k.set_defaults(f=hal_cek)
 
     alt.add_parser("seriler", help="Raf ve hal fiyat serilerini ayrı ayrı yazdırır").set_defaults(f=seriler)
+
+    k = alt.add_parser("demo-donustur", help="Açık fiş veri setini (Viaene, Zenodo) fiş CSV biçimine çevirir")
+    k.add_argument("--girdi", required=True, help="Kaynak CSV (noktalı virgülle ayrılmış)")
+    k.add_argument("--hane", type=int, default=2, help="Hane numarası, 1-5")
+    k.add_argument("--cikti", required=True, help="Yazılacak fiş CSV dosyası")
+    k.set_defaults(f=demo_donustur)
 
     args = p.parse_args(argv)
     try:
