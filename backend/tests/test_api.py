@@ -53,6 +53,17 @@ def test_fis_ekle_ve_endeks(istemci_ve_oturum):
     assert aylar[1]["resmi_aylik_yuzde"] == 3.0
 
 
+def test_endeks_serinin_kendi_adini_ve_kaynagini_doner(istemci_ve_oturum):
+    c, Oturum = istemci_ve_oturum
+    with Oturum.begin() as s:
+        servis.resmi_seri_yaz(s, "BE", "Belçika gıda", "Eurostat", {(2026, 1): 100.0})
+
+    yanit = c.get("/endeks", params={"seri": "BE"}).json()
+    assert (yanit["resmi_ad"], yanit["resmi_kaynak"]) == ("Belçika gıda", "Eurostat")
+    yok = c.get("/endeks", params={"seri": "YOK"}).json()
+    assert (yok["resmi_ad"], yok["resmi_kaynak"]) == (None, None)
+
+
 def test_gecersiz_fis_reddedilir(istemci_ve_oturum):
     c, _ = istemci_ve_oturum
     kotu = fis("2026-01-10", 40)

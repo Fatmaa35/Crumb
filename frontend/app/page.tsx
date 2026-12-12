@@ -13,7 +13,7 @@ export default async function AnaSayfa() {
   } catch {
     return <p>API'ye ulaşılamadı. Arka ucun çalıştığından emin ol (README).</p>;
   }
-  const { aylar, resmi_seri } = veri;
+  const { aylar, resmi_seri, resmi_ad, resmi_kaynak } = veri;
   const seriler = await serilerGetir().catch(() => []);
   if (aylar.length === 0) return <p>Henüz fiş yok. <a href="/fis-ekle">İlk fişi ekle</a> ya da örnek veriyi yükle.</p>;
 
@@ -28,8 +28,9 @@ export default async function AnaSayfa() {
       </div>
       <Grafik aylar={aylar} />
       <p className="not">
-        İki seri de ilk ay = 100 olacak şekilde ölçeklendi. Resmî seri: {resmi_seri ?? "tanımlı değil"}.
-        Kaynak: TÜİK, TCMB EVDS üzerinden. Kapsama, o ay sepet ağırlığının gerçekten fişte görülen payıdır.
+        İki seri de ilk ay = 100 olacak şekilde ölçeklendi. Resmî seri:{" "}
+        {resmi_ad ? `${resmi_ad} (${resmi_seri}). Kaynak: ${resmi_kaynak}.` : `${resmi_seri ?? "tanımlı değil"}.`}{" "}
+        Kapsama, o ay sepet ağırlığının gerçekten fişte görülen payıdır.
       </p>
       <table>
         <thead>

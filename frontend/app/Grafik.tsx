@@ -20,7 +20,7 @@ export default function Grafik({ aylar }: { aylar: EndeksAy[] }) {
         </text>
       ))}
       <text x={kenar} y={16} fontSize={13} fill="var(--kisisel)">— Kişisel sepet</text>
-      <text x={kenar + 130} y={16} fontSize={13} fill="var(--resmi)">- - Resmî gıda (TÜİK)</text>
+      <text x={kenar + 130} y={16} fontSize={13} fill="var(--resmi)">- - Resmî gıda</text>
     </svg>
   );
 }

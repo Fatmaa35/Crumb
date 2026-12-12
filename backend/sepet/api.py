@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import servis
 from .ayarlar import ayarlar
-from .modeller import Urun
+from .modeller import ResmiSeri, Urun
 from .veritabani import oturum
 
 app = FastAPI(title="Sepet Takip", version="0.2.0")
@@ -59,7 +59,13 @@ def fis_ekle(istek: FisIstek, s: Session = Depends(oturum)) -> dict:
 def endeks(seri: str | None = None, s: Session = Depends(oturum)) -> dict:
     """Kişisel endeks ve resmî gıda endeksi, ikisi de ilk ay = 100."""
     kod = seri or ayarlar.gida_seri_kodu
-    return {"resmi_seri": kod, "aylar": servis.karsilastirma(s, kod, ayarlar.en_cok_tasima_ay)}
+    kayit = s.get(ResmiSeri, kod) if kod else None
+    return {
+        "resmi_seri": kod,
+        "resmi_ad": kayit.ad if kayit else None,
+        "resmi_kaynak": kayit.kaynak if kayit else None,
+        "aylar": servis.karsilastirma(s, kod, ayarlar.en_cok_tasima_ay),
+    }
 
 
 @app.get("/seriler")

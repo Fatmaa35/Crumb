@@ -11,7 +11,14 @@ export type EndeksAy = {
   resmi_yillik_yuzde: number | null;
 };
 
-export async function endeksGetir(): Promise<{ resmi_seri: string | null; aylar: EndeksAy[] }> {
+export type Endeks = {
+  resmi_seri: string | null;
+  resmi_ad: string | null;
+  resmi_kaynak: string | null;
+  aylar: EndeksAy[];
+};
+
+export async function endeksGetir(): Promise<Endeks> {
   const yanit = await fetch(`${API_URL}/endeks`, { cache: "no-store" });
   if (!yanit.ok) throw new Error(`API hatası: ${yanit.status}`);
   return yanit.json();
