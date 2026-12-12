@@ -1,0 +1,17 @@
+:root { --metin: #1d2330; --ikincil: #5b6474; --cizgi: #d9dde4; --kisisel: #2563eb; --resmi: #d97706; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; color: var(--metin); }
+header { display: flex; justify-content: space-between; padding: 12px 24px; border-bottom: 1px solid var(--cizgi); }
+header a { color: inherit; text-decoration: none; font-weight: 600; }
+nav a { margin-left: 16px; font-weight: 400; }
+main { max-width: 900px; margin: 0 auto; padding: 24px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--cizgi); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+.ozet { display: flex; gap: 32px; margin: 16px 0 24px; }
+.ozet div { font-size: 14px; color: var(--ikincil); }
+.ozet strong { display: block; font-size: 28px; color: var(--metin); }
+.not { font-size: 13px; color: var(--ikincil); }
+form { display: grid; gap: 12px; max-width: 420px; }
+label { display: grid; gap: 4px; font-size: 14px; }
+input, select, button { font: inherit; padding: 6px 8px; }
