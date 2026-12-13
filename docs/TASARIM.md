@@ -127,6 +127,9 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 | K15 | Demo için Türkiye dışı açık fiş verisi | Türkiye'den açık lisanslı, tarihli ve satır satır fiş verisi bulunamadı (Aralık 2026). Roboflow'da bakılan fiş setleri nesne algılama için etiketlenmiş fiş görüntüleri (ör. tarih alanının kutusu), ürün ve fiyat metni yok; CORD gibi OCR setlerinde tarih yok; Open Prices'ta (ODbL) Türkiye'den yalnız 31 fiyat var | Demo euro ve 2021-2022 fiyatlarıyla; Türkiye için sonuç çıkarılamaz. Demo ayrı veritabanında tutulur, karşılaştırma aynı ülkenin resmî serisiyle (Eurostat) yapılır |
 | K16 | Ek seriler az veri uyarısıyla gelir | Az ürün ya da düşük kapsamayla hesaplanan bir endeks, yanıltıcı biçimde kesin görünür | Uyarı koşulları basit eşikler (5 ürün, %50 kapsama); istatistiksel bir güven aralığı değil |
 | K17 | Fiş CSV'si yeniden yüklenince kayıtlı fişler atlanır | Aynı dosyayı iki kez yüklemek harcama ağırlıklarını ikiye katlar | Aynı gün, aynı mağazada aynı ürün ve tutarlarla gerçekten iki fiş varsa `--tekrar` gerekir |
+| K18 | Fiş fotoğrafı yerelde RapidOCR ile okunur, YOLO kullanılmaz | Fiş görüntüsü kişisel veridir, dış servise gitmemeli. RapidOCR (Apache 2.0) Türkçeyi kapsayan PP-OCRv6 modelini paketle getirir, internetsiz çalışır. Bölge bulma bu modelin içinde var; YOLO yalnız bölge bulur, metni okumaz | İlk okuma kurulumu ~100 MB bağımlılık ekler (`.[ocr]`, isteğe bağlı) |
+| K19 | Okunan fiş onaysız kaydedilmez | OCR hatası sessizce endekse girerse fark edilmez. Satır toplamı fişteki TOPLAM ile karşılaştırılır ve tutmazsa ekran uyarır | Her fiş için bir onay dokunuşu gerekir |
+| K20 | Okunan ad kayıtlı ürün adına benziyorsa o ad kullanılır | Endeks ürünü adından tanır; OCR'ın tek harf hatası yeni bir ürün yaratırsa o ürünün geçmişi kopar | Çok benzer iki farklı ürün yanlış eşleşebilir; eşik yüksek (%85) ve ekran fişteki adı da gösterir |
 
 ## 9. Bilinen sınırlar
 
@@ -136,6 +139,8 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 - **Kategori farkı:** Kişisel sepette temizlik ürünü varsa TÜİK gıda endeksiyle birebir aynı şeyi ölçmez. Karşılaştırma yalnız gıda kategorileriyle yapılırsa daha adil olur (sonraki adım).
 
 - **Demo verisi:** Açık fiş setindeki hanelerin ülkesi kaynakta yazmıyor; 2 numaralı hanenin Belçika'da olduğu mağaza adlarından tahmin ediliyor. Paket miktarı ürün adından okunuyor; okunamayan ürünler adet sayılıyor. Bu birim fiyatın düzeyini etkiler, aynı ürünün aylar arası değişimini etkilemez.
+
+- **Fiş okuma doğruluğu:** Ölçüm üretilmiş fiş görüntüleriyle yapıldı; açık lisanslı gerçek Türkçe fiş fotoğrafı seti bulunamadı. Buruşmuş, solmuş termal fişlerde doğruluk düşer. Türkçe harflerde (İ/I, Ş/S) hata fiyatlardan daha sık.
 
 ## 10. Doğrulanmamış noktalar
 

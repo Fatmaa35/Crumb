@@ -116,7 +116,7 @@ Demo `sepet_demo` veritabanındaysa ana veritabanına dokunmaz. Demo için termi
 
 ### 2. Fişlerini gir
 
-Birkaç fiş için panelde **Fiş ekle** yeter. Çok fiş için şablonu kullan:
+Birkaç fiş için panelde **Fiş ekle** yeter; fişi telefonla çekip okutmak için [Fişi fotoğraftan okut](#fişi-fotoğraftan-okut) bölümüne bak. Çok fiş için şablonu kullan:
 
 ```bash
 sepet sablon fislerim.csv              # ya da data/sablon/fis_sablonu.csv dosyasını kopyala
@@ -154,6 +154,61 @@ TÜİK enflasyonu her ayın 3'ünde açıklar. Ayın 4'ünde çalışan bir cron
 
 ```cron
 0 9 4 * * cd /yol/sepet-takip/backend && .venv/bin/sepet evds-cek >> evds.log 2>&1
+```
+
+## Fişi fotoğraftan okut
+
+Panelde **Fiş okut** sayfası telefonun kamerasını açar. Fişin fotoğrafını çekersin; okunan satırlar (ürün, adet, paket içeriği, tutar) düzenlenebilir bir listede gelir. Fişle karşılaştırıp düzeltirsin, sonra **Onayla ve kaydet** ya da **CSV indir** dersin. Onaylamadan hiçbir şey kaydedilmez. İndirilen CSV fiş şablonuyla aynı biçimdedir; `sepet fis-yukle` doğrudan okur.
+
+Okuma senin bilgisayarında yapılır: fotoğraf yalnız kendi çalıştırdığın API'ye gider, bellekte okunur ve diske yazılmaz. Hiçbir dış servise gönderilmez, internet bağlantısı da gerekmez.
+
+```bash
+cd backend && pip install -e ".[ocr]"     # RapidOCR, ONNX Runtime ve OpenCV; modeller paketin içinde gelir
+```
+
+**Telefondan kullanmak için** bilgisayar ve telefon aynı Wi-Fi'da olmalı. Bilgisayarın yerel IP adresini bul (ör. `192.168.1.20`) ve:
+
+```bash
+# backend/.env içine:  CORS_KAYNAKLARI=http://localhost:3000,http://192.168.1.20:3000
+uvicorn sepet.api:app --host 0.0.0.0
+cd frontend && npm run build && npx next start -H 0.0.0.0
+```
+
+Telefonda `http://192.168.1.20:3000/fis-oku` adresini aç. Panel, API'yi aynı adresin 8000 numaralı portunda arar. `next dev` başka cihazlardan gelen isteği engellediği için telefonda `next start` kullan. Bilgisayarın güvenlik duvarı 3000 ve 8000 portlarına izin vermeli.
+
+**Komut satırından** birkaç fotoğrafı birden okuyup şablon dosyasına ekleyebilirsin. Veritabanına yazmaz; dosyayı kontrol edip sonra yüklersin:
+
+```bash
+sepet fis-oku fis1.jpg fis2.jpg --cikti fislerim.csv --zincir "ŞOK" --sube Merkez
+sepet fis-yukle --kuru fislerim.csv
+```
+
+### Nasıl çalışıyor
+
+1. Fotoğraf düzeltilir: telefonun döndürme bilgisi uygulanır, fiş arka plandan kesilip perspektifi düzeltilir, eğikliği ve gölgesi giderilir.
+2. [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache 2.0) PP-OCRv6 modeliyle metni okur. Bu model hem metin bölgelerini bulur hem de içini okur. YOLO gibi bir nesne bulucu yalnız bölgeyi bulur, metni okuyamaz; bu yüzden ayrıca kullanılmadı.
+3. Satırlar Türk yazar kasa fişi düzenine göre ayrıştırılır: ürün ve tutar, `2 AD X 39,95` ya da `1,350 KG X 44,90` gibi miktar satırları (üründen önce ya da sonra), KDV oranı, indirimler, `TOPLAM` satırı. Paket içeriği addan tahmin edilir (`500 G`, `1 L`, `15'Lİ`).
+4. Satırların toplamı fişteki `TOPLAM` ile karşılaştırılır. Tutuyorsa fiyatlar büyük olasılıkla doğru okunmuştur; tutmuyorsa ekran farkı gösterir ve eksik satırı tek dokunuşla ekletir. Okunamayan tek bir tutar miktar × birim fiyattan ya da TOPLAM farkından hesaplanır ve uyarıyla işaretlenir.
+5. Okunan ad, veritabanındaki bir ürünün adına çok benziyorsa (ör. `AYCICEK YAGI 1 L`) o ad kullanılır. Böylece aynı ürün iki ayrı ad altında kaydedilmez.
+
+İkinci motor olarak Tesseract da seçilebilir (`OCR_MOTORU=tesseract`, `pip install -e ".[tesseract]"` ve sistemde Tesseract ile Türkçe dil verisi). Ölçümde belirgin biçimde daha az doğru çıktığı için varsayılan değil.
+
+### Doğruluk
+
+Açık lisanslı gerçek bir Türkçe fiş fotoğrafı veri seti bulunamadı. Bu yüzden ölçüm, gerçek fiş düzeninde üretilmiş ve telefonla çekilmiş gibi bozulmuş fiş görüntüleriyle yapıldı (`backend/olcum/`). Ayarlamalarda kullanılmayan ayrı bir örnek kümesiyle (tohum 2, her zorlukta 40 fiş, toplam 1.130 satır) sonuçlar:
+
+| Görüntü | Fiyat doğru | Satır bulundu | TOPLAM tutan fiş | Tüm satırları doğru fiş | Ürün adı (harf) | Süre/fiş |
+|---|---|---|---|---|---|---|
+| Kolay (düz, net) | %100 | %100 | %97,5 | %100 | %96,7 | 1,1 sn |
+| Orta (eğik, gölgeli) | %100 | %100 | %100 | %100 | %94,8 | 1,0 sn |
+| Zor (6° eğik, bulanık, gürültülü, perspektifli) | %99,5 | %100 | %90 | %95 | %91,6 | 1,0 sn |
+
+"TOPLAM tutan" fişlerde satırların tamamı doğru okundu. Hatalar çoğunlukla Türkçe harflerde (İ yerine I, Ş yerine S); bunlar fiyatı etkilemez, kayıtlı ürün adlarıyla eşleştirme de çoğunu düzeltir. Süreler sıradan bir sunucu işlemcisinde ölçüldü.
+
+Bu sayılar üretilmiş görüntülere aittir. Buruşmuş, solmuş ya da katlanmış termal fişlerde, loş ışıkta ya da fiş çerçeveye tam girmediğinde doğruluk düşer. Bu yüzden ekran her zaman onay ister ve TOPLAM tutmadığında uyarır. Ölçümü kendin tekrarlamak için:
+
+```bash
+cd backend && python -m olcum.olc --adet 40 --tohum 2 --zorluk kolay orta zor --motor rapidocr tesseract
 ```
 
 ## Ek fiyat serileri
@@ -221,9 +276,11 @@ Hesap çekirdeği (`sepet/endeks.py`) el hesabıyla doğrulanmış testlerle kor
 ```
 backend/sepet/endeks.py     hesap çekirdeği (saf Python)
 backend/sepet/servis.py     veritabanı ile çekirdek arası katman
-backend/sepet/api.py        FastAPI uçları: /fisler, /urunler, /endeks, /seriler
+backend/sepet/api.py        FastAPI uçları: /fisler, /fis-oku, /fis-csv, /urunler, /endeks, /seriler
 backend/sepet/cli.py        komut satırı: sepet ...
 backend/sepet/evds.py       TCMB EVDS istemcisi
+backend/sepet/fis_okuma/     fiş fotoğrafını hazırlama, OCR ve satır ayrıştırma
+backend/olcum/              okuma doğruluğunu ölçen sentetik fiş üreticisi
 backend/sepet/toplayici/    ŞOK, İzmir hal ve Open Prices toplayıcıları, kibar HTTP istemcisi
 backend/sepet/demo.py       açık fiş veri setini fiş CSV biçimine çevirir
 backend/sepet/modeller.py   veri modeli

@@ -1,6 +1,6 @@
 # Fiş şablonu
 
-`fis_sablonu.csv` boş bir şablondur: yalnız sütun başlıkları var. Kopyala, Excel ya da Google E-Tablolar'da aç ve her fiş satırını bir satıra yaz. Aynı şablonu komutla da üretebilirsin: `sepet sablon fislerim.csv`.
+`fis_sablonu.csv` boş bir şablondur: yalnız sütun başlıkları var. Kopyala, Excel ya da Google E-Tablolar'da aç ve her fiş satırını bir satıra yaz. Aynı şablonu komutla da üretebilirsin: `sepet sablon fislerim.csv`. Fişi elle yazmak yerine fotoğrafını okutabilirsin: panelde **Fiş okut** ekranındaki **CSV indir** ve `sepet fis-oku` bu şablonun biçiminde dosya üretir.
 
 Dosya noktalı virgülle ayrılmış ve UTF-8 olarak kaydedildi; Türkçe Excel doğrudan sütunlara bölerek açar. İçe aktarıcı virgülle ya da sekmeyle ayrılmış dosyaları, Excel'in Windows Türkçe kodlamasını ve `05.01.2026` gibi tarihleri de kabul eder.
 
