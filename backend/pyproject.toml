@@ -10,10 +10,15 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "httpx>=0.27",
   "pydantic-settings>=2.4",
+  "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# Fiş fotoğrafı okuma. rapidocr 3.10 ve sonrası Türkçeyi kapsayan PP-OCRv6 modelini paketle getirir.
+ocr = ["rapidocr>=3.10,<4", "onnxruntime>=1.18", "opencv-python-headless>=4.9", "pillow>=10.1"]
+# İsteğe bağlı ikinci motor; ayrıca sistemde Tesseract ve Türkçe dil verisi kurulu olmalı.
+tesseract = ["pytesseract>=0.3.10"]
 
 [project.scripts]
 sepet = "sepet.cli:main"
@@ -23,7 +28,8 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["sepet"]
+packages = ["sepet", "sepet.toplayici", "sepet.fis_okuma"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

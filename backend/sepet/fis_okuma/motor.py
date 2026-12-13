@@ -1,0 +1,107 @@
+"""OCR motorları. Hepsi bilgisayarda yerel çalışır; görüntü hiçbir yere gönderilmez.
+
+- rapidocr: PaddleOCR'ın PP-OCRv6 modelleri, ONNX Runtime ile (Apache 2.0). Varsayılan.
+  Çok dilli model Türkçeyi kapsar (ç, ğ, ı, İ, ö, ş, ü). Modeller paketle gelir; internet gerekmez.
+- tesseract: Tesseract 5 ve Türkçe dil verisi (Apache 2.0). Sistem paketi olarak kurulur.
+
+Her motor görüntüden satır listesi döndürür: (metin, güven 0-1). Satırlar yukarıdan aşağıya sıralıdır.
+"""
+
+from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
+
+
+@dataclass
+class Satir:
+    metin: str
+    guven: float
+
+
+class MotorYok(RuntimeError):
+    pass
+
+
+def _satirlara_grupla(kutular: list[tuple[np.ndarray, str, float]]) -> list[Satir]:
+    """Kelime/öbek kutularını satırlara toplar. Fişlerde ürün adı solda, fiyat sağda ayrı öbeklerdir.
+    Fotoğraf eğik ya da perspektifliyse sağdaki fiyat soldaki addan daha yukarıda ya da aşağıda
+    görünür; bu yüzden her satırın eğimi kutuların üst kenarından tahmin edilip sağa doğru uzatılır."""
+    if not kutular:
+        return []
+    ogeler = []
+    for kutu, metin, guven in kutular:
+        k = np.asarray(kutu, dtype=float)  # sol üst, sağ üst, sağ alt, sol alt
+        genislik = max(k[1, 0] - k[0, 0], 1.0)
+        ogeler.append({
+            "x0": k[:, 0].min(), "x1": k[:, 0].max(), "cx": k[:, 0].mean(), "cy": k[:, 1].mean(),
+            "h": max(k[:, 1].max() - k[:, 1].min() - abs(k[1, 1] - k[0, 1]), 1.0),
+            "egim": (k[1, 1] - k[0, 1]) / genislik, "w": genislik, "metin": metin, "guven": guven,
+        })
+    yukseklik = float(np.median([o["h"] for o in ogeler]))
+    genis = [o for o in ogeler if o["w"] > 4 * yukseklik]
+    genel_egim = float(np.median([o["egim"] for o in genis])) if genis else 0.0
+
+    def satir_egimi(satir: list[dict]) -> float:
+        w = sum(o["w"] for o in satir)
+        yerel = sum(o["egim"] * o["w"] for o in satir) / w
+        # kısa öbeklerin eğimi gürültülüdür; genel eğime doğru çekilir
+        agirlik = min(w / (12 * yukseklik), 1.0)
+        return agirlik * yerel + (1 - agirlik) * genel_egim
+
+    satirlar: list[list[dict]] = []
+    for o in sorted(ogeler, key=lambda o: o["x0"]):
+        en_iyi, en_iyi_fark = None, 0.55 * yukseklik
+        for satir in satirlar:
+            son = satir[-1]
+            if o["x0"] < son["x1"] - 0.5 * yukseklik:
+                continue  # yatayda üst üste biniyor: aynı satırda olamaz
+            tahmin = son["cy"] + satir_egimi(satir) * (o["cx"] - son["cx"])
+            fark = abs(o["cy"] - tahmin)
+            if fark < en_iyi_fark:
+                en_iyi, en_iyi_fark = satir, fark
+        if en_iyi is None:
+            satirlar.append([o])
+        else:
+            en_iyi.append(o)
+    satirlar.sort(key=lambda st: st[0]["cy"] - satir_egimi(st) * st[0]["cx"])
+    return [Satir("  ".join(o["metin"] for o in st), float(min(o["guven"] for o in st))) for st in satirlar]
+
+
+@lru_cache(maxsize=1)
+def _rapidocr():
+    try:
+        from rapidocr import RapidOCR
+    except ImportError as e:
+        raise MotorYok("rapidocr kurulu değil: pip install -e '.[ocr]'") from e
+    return RapidOCR(params={"Global.log_level": "warning"})
+
+
+def rapidocr_oku(gri: np.ndarray) -> list[Satir]:
+    sonuc = _rapidocr()(gri)
+    if sonuc.boxes is None:
+        return []
+    return _satirlara_grupla(list(zip(sonuc.boxes, sonuc.txts, sonuc.scores)))
+
+
+def tesseract_oku(gri: np.ndarray) -> list[Satir]:
+    try:
+        import pytesseract
+    except ImportError as e:
+        raise MotorYok("pytesseract kurulu değil: pip install pytesseract") from e
+    try:
+        veri = pytesseract.image_to_data(
+            gri, lang="tur", config="--psm 6", output_type=pytesseract.Output.DICT
+        )
+    except pytesseract.TesseractNotFoundError as e:
+        raise MotorYok("Tesseract programı bulunamadı (README'deki kurulum adımına bak)") from e
+    satirlar: dict[tuple, list[tuple[str, float]]] = {}
+    for i, kelime in enumerate(veri["text"]):
+        if not kelime.strip():
+            continue
+        anahtar = (veri["block_num"][i], veri["par_num"][i], veri["line_num"][i])
+        satirlar.setdefault(anahtar, []).append((kelime, max(float(veri["conf"][i]), 0) / 100))
+    return [Satir(" ".join(k for k, _ in v), min(g for _, g in v)) for _, v in sorted(satirlar.items())]
+
+
+MOTORLAR = {"rapidocr": rapidocr_oku, "tesseract": tesseract_oku}
