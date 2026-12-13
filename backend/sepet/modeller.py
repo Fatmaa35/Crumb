@@ -87,7 +87,8 @@ class ResmiGozlem(Taban):
 # Raf ve hal fiyatları fişlerden AYRI tutulur: kişisel endekse hiçbir zaman
 # karışmaz, her biri kendi kaynağı ve kapsamıyla ayrı bir seri olarak gösterilir.
 
-KAYNAK_KODLARI = ("sok", "izmir-hal")
+KAYNAK_KODLARI = ("sok", "izmir-hal", "open-prices")
+KAYNAK_KISITI = "kaynak IN (" + ", ".join(f"'{k}'" for k in KAYNAK_KODLARI) + ")"
 
 
 class IzlenenUrun(Taban):
@@ -97,14 +98,14 @@ class IzlenenUrun(Taban):
     __tablename__ = "izlenen_urun"
     __table_args__ = (
         UniqueConstraint("kaynak", "dis_kimlik"),
-        CheckConstraint("kaynak IN ('sok', 'izmir-hal')", name="izlenen_kaynak"),
+        CheckConstraint(KAYNAK_KISITI, name="izlenen_kaynak"),
         CheckConstraint("birim IN ('kg', 'l', 'adet')", name="izlenen_birim"),
         CheckConstraint("paket_miktari > 0", name="izlenen_paket_pozitif"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     kaynak: Mapped[str] = mapped_column(String(20))
-    # ŞOK için ürün sayfasının yolu (/...-p-6044), hal için MAL_ADI (DOMATES)
+    # ŞOK için ürün sayfasının yolu (/...-p-6044), hal için MAL_ADI (DOMATES), Open Prices için barkod
     dis_kimlik: Mapped[str] = mapped_column(String(300))
     ad: Mapped[str] = mapped_column(String(120))
     birim: Mapped[str] = mapped_column(String(8))

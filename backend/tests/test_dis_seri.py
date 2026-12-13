@@ -76,3 +76,21 @@ def test_ayni_fis_ikinci_kez_taninir(s):
     assert not servis.ayni_fis_var_mi(s, date(2026, 1, 5), "B", "", satirlar)  # farklı mağaza
     servis.fis_ekle(s, date(2026, 1, 6), None, "", satirlar)
     assert servis.ayni_fis_var_mi(s, date(2026, 1, 6), None, "", satirlar)  # mağazasız fiş
+
+
+def test_az_veri_acikca_soylenir(s):
+    u = servis.izlenen_ekle(s, "open-prices", "123456789", "Süt 1 L", "l", 1)
+    servis.fiyat_yaz(s, u, date(2026, 1, 3), 40)
+    [seri] = servis.dis_seriler(s)
+    assert seri["kaynak"] == "open-prices" and seri["tur"] == "gonullu"
+    assert any("Yalnız 1 ürün" in x for x in seri["uyarilar"])
+    assert any("iki ay yok" in x for x in seri["uyarilar"])
+
+
+def test_yeterli_veride_uyari_yok(s):
+    urunler = [servis.izlenen_ekle(s, "sok", f"/u-p-{i}", f"Ürün {i}", "adet", 1) for i in range(5)]
+    for u in urunler:
+        servis.fiyat_yaz(s, u, date(2026, 1, 3), 10)
+        servis.fiyat_yaz(s, u, date(2026, 2, 3), 11)
+    [seri] = servis.dis_seriler(s)
+    assert seri["uyarilar"] == []

@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from . import evds, iceaktar, servis
-from .toplayici import KAYNAKLAR, izmir_hal, sok
+from .toplayici import KAYNAKLAR, izmir_hal, open_prices, sok
 from .toplayici.nazik import NazikIstemci, RobotsIzinVermiyor, SiteDurdurdu
 from .ayarlar import ayarlar
 from .modeller import IzlenenUrun
@@ -102,6 +102,8 @@ def _istemci() -> NazikIstemci:
 def izle_ekle(args) -> None:
     if args.kaynak == "sok":
         kimlik = sok.urun_yolu(args.adres or "")
+    elif args.kaynak == "open-prices":
+        kimlik = open_prices.barkod_normalle(args.adres or "")
     else:
         kimlik = izmir_hal.ad_normalle(args.adres or args.ad)
     with OturumYap.begin() as s:
@@ -186,6 +188,65 @@ def hal_cek(args) -> None:
     print(f"{len(gunluk)} günlük hal fiyatı yazıldı. Kaynak: {izmir_hal.ATIF}")
 
 
+def op_ozet(args) -> None:
+    """Open Prices'ta Türk lirası ile ne kadar fiyat olduğunu gösterir; izlenecek barkodu seçmek için."""
+    try:
+        fiyatlar = open_prices.tum_tl_fiyatlari(_istemci(), en_cok_sayfa=args.en_cok_sayfa)
+    except (SiteDurdurdu, RobotsIzinVermiyor, httpx.HTTPError) as e:
+        sys.exit(f"DURDU: {e}")
+    ozet = open_prices.ozetle(fiyatlar)
+    if not fiyatlar:
+        print("Open Prices'ta Türk lirası ile girilmiş fiyat bulunamadı.")
+        return
+    tarihler = [f.tarih for f in fiyatlar]
+    seri_olur = [o for o in ozet if o.ay_sayisi >= 2]
+    print(f"Open Prices, TL: {len(fiyatlar)} fiyat, {len(ozet)} barkod, {min(tarihler)} - {max(tarihler)}")
+    print(f"İki ya da daha çok ayda fiyatı olan barkod: {len(seri_olur)} (seri yalnız bunlardan çıkabilir)")
+    for o in ozet[: args.ilk]:
+        print(f"  {o.barkod:<14} {o.fiyat_sayisi:>3} fiyat {o.ay_sayisi:>2} ay  {o.ilk} - {o.son}  {o.ad or '(adsız)'}")
+    print(f"Kaynak: {open_prices.ATIF}")
+
+
+def op_cek(args) -> None:
+    """İzlenen barkodların Open Prices fiyatlarını çeker. Aynı gün birden çok fiyat varsa ortalaması alınır.
+    İndirimli olarak işaretlenen fiyatlar alınmaz (raf fiyatıyla karışmasın)."""
+    with OturumYap() as s:
+        liste = [(u.id, u.dis_kimlik, u.ad) for u in servis.izlenenler(s, "open-prices")]
+    if not liste:
+        sys.exit("İzlenen barkod yok. Örnek: sepet izle-ekle --kaynak open-prices --adres BARKOD "
+                 "--ad \"Süt 1 L\" --birim l --miktar 1")
+    istemci = _istemci()
+    toplam, indirimli = 0, 0
+    for izlenen_id, barkod, ad in liste:
+        try:
+            fiyatlar = open_prices.fiyatlari_cek(istemci, barkod)
+        except (SiteDurdurdu, RobotsIzinVermiyor, httpx.TransportError) as e:
+            print(f"DURDU: {e}")
+            break
+        except httpx.HTTPError as e:
+            print(f"  atlandı  {ad}: {e}")
+            continue
+        indirimli += sum(f.indirimli for f in fiyatlar)
+        gunluk: dict[date, list[float]] = {}
+        for f in fiyatlar:
+            if not f.indirimli:
+                gunluk.setdefault(f.tarih, []).append(float(f.fiyat))
+        print(f"  {ad} ({barkod}): {len(gunluk)} gün")
+        for t, v in sorted(gunluk.items()):
+            if args.kuru:
+                print(f"    {t}  {sum(v) / len(v):>9.2f} TL  ({len(v)} fiyat)")
+        if not args.kuru:
+            with OturumYap.begin() as s:
+                u = s.get(IzlenenUrun, izlenen_id)
+                for t, v in gunluk.items():
+                    servis.fiyat_yaz(s, u, t, sum(v) / len(v))
+        toplam += len(gunluk)
+    if indirimli:
+        print(f"{indirimli} indirimli fiyat alınmadı.")
+    print("Kuru çalıştırma: hiçbir şey yazılmadı." if args.kuru else f"{toplam} günlük fiyat yazıldı.")
+    print(f"Kaynak: {open_prices.ATIF}")
+
+
 def seriler(_args) -> None:
     with OturumYap() as s:
         hepsi = servis.dis_seriler(s, ayarlar.en_cok_tasima_ay)
@@ -194,6 +255,8 @@ def seriler(_args) -> None:
     for seri in hepsi:
         print(f"\n{seri['ad']}  ({seri['urun_sayisi']} ürün, {seri['agirlik']}, {seri['baz']})")
         print(f"  Not: {seri['not']}")
+        for uyari in seri["uyarilar"]:
+            print(f"  DİKKAT: {uyari}")
         for a in seri["aylar"]:
             aylik = "-" if a["aylik_yuzde"] is None else a["aylik_yuzde"]
             print(f"  {a['ay']}  {a['endeks']:>8}  aylık % {aylik:>6}  kapsama {a['kapsama']:.0%}")
@@ -243,7 +306,8 @@ def main(argv: list[str] | None = None) -> None:
 
     k = alt.add_parser("izle-ekle", help="Dış kaynakta izlenecek ürün ekler (ŞOK ürün sayfası ya da hal ürün adı)")
     k.add_argument("--kaynak", choices=list(KAYNAKLAR), required=True)
-    k.add_argument("--adres", help="ŞOK için ürün sayfası adresi; hal için portaldaki MAL_ADI (verilmezse --ad)")
+    k.add_argument("--adres", help="ŞOK için ürün sayfası adresi; hal için portaldaki MAL_ADI (verilmezse --ad); "
+                   "Open Prices için barkod")
     k.add_argument("--ad", required=True, help="Senin için okunur ad")
     k.add_argument("--birim", choices=["kg", "l", "adet"], required=True)
     k.add_argument("--miktar", type=float, default=1.0, help="Paket içeriği, birim cinsinden (500 g için 0.5)")
@@ -264,7 +328,16 @@ def main(argv: list[str] | None = None) -> None:
     k.add_argument("--kuru", action="store_true", help="Çeker ve yazdırır, veritabanına yazmaz")
     k.set_defaults(f=hal_cek)
 
-    alt.add_parser("seriler", help="Raf ve hal fiyat serilerini ayrı ayrı yazdırır").set_defaults(f=seriler)
+    k = alt.add_parser("op-ozet", help="Open Prices'ta kaç Türk lirası fiyatı olduğunu ve barkodları gösterir")
+    k.add_argument("--ilk", type=int, default=20, help="Kaç barkod listelensin")
+    k.add_argument("--en-cok-sayfa", type=int, default=20, help="En çok kaç sayfa (100'er fiyat) okunsun")
+    k.set_defaults(f=op_ozet)
+
+    k = alt.add_parser("op-cek", help="İzlenen barkodların Open Prices fiyatlarını çeker")
+    k.add_argument("--kuru", action="store_true", help="Çeker ve yazdırır, veritabanına yazmaz")
+    k.set_defaults(f=op_cek)
+
+    alt.add_parser("seriler", help="Ek fiyat serilerini ayrı ayrı yazdırır").set_defaults(f=seriler)
 
     k = alt.add_parser("demo-donustur", help="Açık fiş veri setini (Viaene, Zenodo) fiş CSV biçimine çevirir")
     k.add_argument("--girdi", required=True, help="Kaynak CSV (noktalı virgülle ayrılmış)")

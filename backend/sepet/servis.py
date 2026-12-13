@@ -169,6 +169,25 @@ def bugun_okundu_mu(s: Session, izlenen_id: int, tarih: date) -> bool:
     return s.get(FiyatGozlemi, (izlenen_id, tarih)) is not None
 
 
+AZ_URUN = 5  # bundan az ürünlü seri genel fiyat hareketini temsil etmez
+
+
+def veri_uyarilari(urun_sayisi: int, aylar: list[dict]) -> list[str]:
+    """Bir serinin neden güvenilir olmayabileceğini açıkça söyler. Boş liste: uyarı yok."""
+    uyarilar = []
+    if urun_sayisi < AZ_URUN:
+        uyarilar.append(f"Yalnız {urun_sayisi} ürün var; bu seri genel fiyat hareketini temsil etmez.")
+    if len(aylar) < 2:
+        uyarilar.append("Henüz iki ay yok; değişim hesaplanamaz.")
+    dusuk = [a["ay"] for a in aylar if a["kapsama"] < 0.5]
+    if dusuk:
+        uyarilar.append(
+            f"{len(dusuk)} ayda ürünlerin yarısından azının o ay fiyatı var ({', '.join(dusuk)}); "
+            "bu aylardaki değişim büyük ölçüde önceki aylardan taşınan fiyatlara dayanır."
+        )
+    return uyarilar
+
+
 def dis_seri(s: Session, kaynak: str, baz: Ay | None = None, en_cok_tasima: int = 3) -> dict:
     """Bir dış kaynağın aylık endeksi. Ürünler EŞİT ağırlıklıdır (kullanıcının
     harcama payları değil); bu yüzden kişisel endeksle aynı şey değildir.
@@ -207,6 +226,7 @@ def dis_seri(s: Session, kaynak: str, baz: Ay | None = None, en_cok_tasima: int 
         "urun_sayisi": len(urunler),
         "gozlem_sayisi": len(gozlemler),
         "baz": f"{baz[0]}-{baz[1]:02d} = 100" if bazlandi else "serinin ilk ayı = 100",
+        "uyarilar": veri_uyarilari(len(urunler), aylar),
         "aylar": aylar,
     }
 
