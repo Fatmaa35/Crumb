@@ -65,3 +65,14 @@ def test_ayni_urun_iki_kez_izlenmez_ve_bilinmeyen_kaynak(s):
         servis.izlenen_ekle(s, "izmir-hal", "DOMATES", "Domates", "kg")
     with pytest.raises(ValueError):
         servis.izlenen_ekle(s, "migros", "/x-p-1", "X", "kg")
+
+
+def test_ayni_fis_ikinci_kez_taninir(s):
+    satirlar = [servis.SatirGirdi("Süt", "l", 1, 1, 50), servis.SatirGirdi("Ekmek", "adet", 2, 1, 20)]
+    assert not servis.ayni_fis_var_mi(s, date(2026, 1, 5), "A", "", satirlar)
+    servis.fis_ekle(s, date(2026, 1, 5), "A", "", satirlar)
+    assert servis.ayni_fis_var_mi(s, date(2026, 1, 5), "A", "", list(reversed(satirlar)))
+    assert not servis.ayni_fis_var_mi(s, date(2026, 1, 5), "A", "", satirlar[:1])  # farklı içerik
+    assert not servis.ayni_fis_var_mi(s, date(2026, 1, 5), "B", "", satirlar)  # farklı mağaza
+    servis.fis_ekle(s, date(2026, 1, 6), None, "", satirlar)
+    assert servis.ayni_fis_var_mi(s, date(2026, 1, 6), None, "", satirlar)  # mağazasız fiş

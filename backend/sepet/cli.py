@@ -30,10 +30,32 @@ def veritabani_kur(_args) -> None:
 
 def fis_yukle(args) -> None:
     fisler = iceaktar.fis_csv_oku(Path(args.dosya))
+    tarihler = [t for t, _, _ in fisler]
+    print(f"{args.dosya}: {len(fisler)} fiş, {sum(len(v) for v in fisler.values())} satır, "
+          f"{len({x.urun for v in fisler.values() for x in v})} farklı ürün, {min(tarihler)} - {max(tarihler)}")
+    for uyari in iceaktar.fis_denetle(fisler):
+        print(f"  UYARI: {uyari}")
+    if args.kuru:
+        print("Kuru çalıştırma: veritabanına hiçbir şey yazılmadı.")
+        return
+    yuklenen, atlanan = 0, 0
     with OturumYap.begin() as s:  # hepsi ya yüklenir ya hiçbiri
         for (tarih, zincir, sube), satirlar in sorted(fisler.items()):
+            if not args.tekrar and servis.ayni_fis_var_mi(s, tarih, zincir or None, sube, satirlar):
+                atlanan += 1
+                continue
             servis.fis_ekle(s, tarih, zincir or None, sube, satirlar, kaynak="csv")
-    print(f"{len(fisler)} fiş, {sum(len(v) for v in fisler.values())} satır yüklendi.")
+            yuklenen += 1
+    print(f"{yuklenen} fiş yüklendi.")
+    if atlanan:
+        print(f"{atlanan} fiş zaten kayıtlı olduğu için atlandı (aynı gün, mağaza, ürün ve tutar). "
+              "Gerçekten iki kez aldıysan --tekrar ile yükle.")
+
+
+def sablon(args) -> None:
+    iceaktar.sablon_yaz(Path(args.dosya))
+    print(f"{args.dosya} yazıldı. Excel ya da Google E-Tablolar'da aç, her fiş satırını bir satıra yaz.")
+    print("Sütunların anlamı: data/sablon/OKUBENI.md. Yüklemeden önce: sepet fis-yukle --kuru " + args.dosya)
 
 
 def resmi_yukle(args) -> None:
@@ -194,7 +216,13 @@ def main(argv: list[str] | None = None) -> None:
 
     k = alt.add_parser("fis-yukle", help="Fiş satırlarını CSV'den yükler")
     k.add_argument("dosya")
+    k.add_argument("--kuru", action="store_true", help="Dosyayı denetler ve özetler, veritabanına yazmaz")
+    k.add_argument("--tekrar", action="store_true", help="Kayıtlı fişin aynısı olsa da yükle")
     k.set_defaults(f=fis_yukle)
+
+    k = alt.add_parser("sablon", help="Boş fiş şablonu (CSV) yazar")
+    k.add_argument("dosya", nargs="?", default="fislerim.csv")
+    k.set_defaults(f=sablon)
 
     k = alt.add_parser("resmi-yukle", help="Resmî aylık seriyi CSV'den yükler (ay,deger)")
     k.add_argument("dosya")

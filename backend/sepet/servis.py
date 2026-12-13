@@ -59,6 +59,21 @@ def fis_ekle(
     return fis
 
 
+def ayni_fis_var_mi(s: Session, tarih: date, zincir: str | None, sube: str, satirlar: list[SatirGirdi]) -> bool:
+    """Aynı gün, aynı mağazada, aynı ürün ve tutarlarla bir fiş zaten kayıtlıysa True.
+    Aynı CSV'yi iki kez yüklemek harcama ağırlıklarını ikiye katlardı; bunu önlemek için."""
+    magaza = s.scalar(select(Magaza).where(Magaza.zincir == zincir, Magaza.sube == sube)) if zincir else None
+    if zincir and magaza is None:
+        return False
+    q = select(Fis).where(Fis.tarih == tarih)
+    q = q.where(Fis.magaza_id == magaza.id) if magaza else q.where(Fis.magaza_id.is_(None))
+    aranan = sorted((x.urun, round(float(x.tutar), 2)) for x in satirlar)
+    for fis in s.scalars(q):
+        if sorted((st.urun.ad, round(float(st.tutar), 2)) for st in fis.satirlar) == aranan:
+            return True
+    return False
+
+
 def gozlemleri_yukle(s: Session) -> list[Gozlem]:
     rows = s.execute(
         select(FisSatiri.urun_id, Fis.tarih, FisSatiri.tutar, FisSatiri.adet, FisSatiri.paket_miktari).join(Fis)
