@@ -50,6 +50,28 @@ Kural: robots.txt tek başına izin değildir. Her sitenin kullanım koşulları
 
 Hal fiyatları **toptandır**; markette ödenen fiyat değildir. Bu yüzden ayrı seri olarak, bu notla gösterilir.
 
+## Open Prices: isteğe bağlı gönüllü fiyat serisi (13 Aralık 2026)
+
+Open Prices, Open Food Facts'in fiyat projesi. Fiyatları gönüllüler girer: raf etiketinin ya da fişin fotoğrafını yükleyip barkod ve fiyatı yazarlar. Veri ODbL lisanslıdır. Open Food Facts'in veri kılavuzu kaynağın belirtilmesini ve verinin açık olmayan veriyle birleştirilip yayımlanmamasını istiyor.
+
+Ne kadar veri var? 13 Aralık 2026'da API'de Türk lirası ile girilmiş **31 fiyat** vardı (Temmuz 2024 - Kasım 2026, 15 farklı ilçeden). Bir barkodun iki farklı ayda fiyatı olan tek örnek yoktu. Yani bugün bu kaynaktan aylık bir seri çıkmıyor.
+
+Yine de eklendi, çünkü:
+- koşulları otomatik kullanıma izin veriyor ve API herkese açık,
+- veri zamanla büyüyebilir; `sepet op-ozet` ne kadar olduğunu her an gösterir,
+- seri, az veriyi saklamadan gösteriyor (aşağıda).
+
+Nasıl kullanılıyor:
+- Yalnız kullanıcının izleme listesine eklediği barkodlar okunur (`sepet izle-ekle --kaynak open-prices --adres BARKOD`).
+- API ülke süzgecini uygulamıyor (denendi: süzgeç verilse de bütün dünyanın fiyatları geliyor). Türkiye fiyatları para birimiyle (`currency=TRY`) seçilir.
+- İndirimli olarak işaretlenen fiyatlar alınmaz; aynı gün birden çok fiyat varsa ortalaması alınır.
+- Fiyatı giren kişinin kullanıcı adı, kanıt fotoğrafı ve mağaza konumu saklanmaz; yalnız tarih, barkod ve fiyat alınır.
+- Seri fişlerden ve ŞOK serisinden ayrıdır, birleştirilmez. ŞOK sayfalarından okunan fiyatlar açık veri olmadığı için Open Prices verisiyle tek bir veri setinde yayımlanmamalı.
+
+Fiyatlar farklı şehir ve marketlerden gelir; aynı barkodun iki fiyatı arasındaki fark, zamandan çok mağaza farkı olabilir. Panel bu yüzden ürün sayısı, fiyat sayısı ve kapsama düşükse uyarı gösterir.
+
+Kendi fiyatlarını Open Prices'a girmek mümkün, ama girilen her fiyat herkese açık olur. Bu projenin çalışması için gerekli değil.
+
 ## Açık fiş veri setleri (12 Aralık 2026'da bakıldı)
 
 Amaç: kendi fişler birikene kadar sistemi gerçek fiş verisiyle göstermek.
@@ -58,7 +80,7 @@ Amaç: kendi fişler birikene kadar sistemi gerçek fiş verisiyle göstermek.
 |---|---|---|---|
 | Viaene, Zenodo [doi:10.5281/zenodo.20846790](https://doi.org/10.5281/zenodo.20846790) | 5 hane (Belçika, Hollanda), Kas 2021 - Şub 2022, 1.709 fiş satırı: ürün, adet, birim ve toplam fiyat, tarih, mağaza, kampanya | CC BY 4.0 | **Demo olarak kullanılıyor** (`data/demo/`) |
 | Eurostat HICP (`prc_hicp_midx`) | Belçika gıda ve alkolsüz içecekler endeksi | Kaynak gösterilerek serbest | Demo karşılaştırma serisi |
-| Open Food Facts, Open Prices | Gönüllülerin fiş ve raf etiketinden girdiği fiyatlar; tarih, barkod, ülke, kanıt türü (fiş ya da etiket). Günlük döküm | ODbL (görseller CC BY-SA 4.0) | Türkiye'den yalnız 31 fiyat var (12 Ara 2026). Demo için yetersiz; Türkiye verisi büyürse ayrı seri olarak eklenebilir |
+| Open Food Facts, Open Prices | Gönüllülerin fiş ve raf etiketinden girdiği fiyatlar; tarih, barkod, ülke, kanıt türü (fiş ya da etiket). Günlük döküm | ODbL (görseller CC BY-SA 4.0) | Türkiye'den yalnız 31 fiyat var (12 Ara 2026). Demo için yetersiz. 13 Aralık'ta isteğe bağlı ayrı seri olarak eklendi (aşağıda) |
 | Roboflow Universe fiş setleri | Nesne algılama için etiketlenmiş fiş görüntüleri (ör. Türkçe "tarih" alanı kutusu) | Çoğu CC BY 4.0 | Satır satır ürün ve fiyat metni yok. Fiş fotoğrafından okuma özelliği yapılırsa eğitim verisi olarak işe yarayabilir |
 | CORD (Clova, Endonezya) | Fiş görüntüsü ve ürün, fiyat etiketleri | CC BY 4.0 | Tarih yok; endeks için kullanılamaz |
 
@@ -70,7 +92,8 @@ Türkiye'den açık lisanslı, tarihli ve satır satır bir fiş veri seti bulun
 2. **TÜİK gıda endeksi:** EVDS üzerinden, kaynak gösterilerek.
 3. **ŞOK raf fiyatları:** izleme listesindeki ürünler, ayrı seri olarak.
 4. **İzmir hal fiyatları:** toptan, ayrı seri olarak, CC BY 4.0 atfıyla.
-5. **marketfiyati:** yalnız TÜBİTAK BİLGEM yazılı izin verirse. İzin gelirse yeni bir içe aktarma modülü eklenir; veri modeli (`magaza`, `urun`, gözlemler) buna hazır.
+5. **Open Prices gönüllü fiyatları:** izleme listesindeki barkodlar, ayrı seri olarak, ODbL atfıyla. Türkiye'de veri çok az.
+6. **marketfiyati:** yalnız TÜBİTAK BİLGEM yazılı izin verirse. İzin gelirse yeni bir içe aktarma modülü eklenir; veri modeli (`magaza`, `urun`, gözlemler) buna hazır.
 
 ## İzin isteği taslağı (gönderilmedi)
 
@@ -88,6 +111,7 @@ Konu: marketfiyati.org.tr verisinin ticari olmayan bir öğrenci projesinde kull
 - Migros "Kullanım Koşulları ve Gizlilik", A101 "Üyelik Sözleşmesi", BİM "Kullanım Şartları", ŞOK "Kullanım Koşulları" ve "Yasal Uyarı" sayfaları ile dört sitenin robots.txt dosyaları (12 Aralık 2026'da okundu)
 - [Viaene grocery receipts, Zenodo](https://doi.org/10.5281/zenodo.20846790) ve [kod deposu](https://github.com/EmiliaViaene/Un-designing-a-Grocery-Prediction-Algorithm)
 - [Open Prices veri seti](https://huggingface.co/datasets/openfoodfacts/open-prices) ve [veri kılavuzu](https://github.com/openfoodfacts/open-prices/blob/main/docs/guides/data.md)
+- [Open Prices veri kılavuzu (lisans notu)](https://openfoodfacts.github.io/open-prices/guides/data/) ve [API kılavuzu](https://openfoodfacts.github.io/open-prices/guides/API/); API yanıtları 13 Aralık 2026'da okundu
 - [Eurostat yeniden kullanım politikası](https://ec.europa.eu/eurostat/about-us/policies/copyright)
 - [İzmir BB açık veri lisansı](https://acikveri.bizizmir.com/en/license) ve [hal fiyatları veri seti](https://acikveri.bizizmir.com/en/dataset/sebze-ve-meyve-hal-fiyatlari)
 

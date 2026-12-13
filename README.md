@@ -6,7 +6,7 @@ Kendi market fişlerinden **kişisel sepet enflasyonunu** hesaplar ve TÜİK'in 
 
 - **Hesap:** Fiş satırlarından birim fiyat (TL/kg, TL/l, TL/adet), aylık medyan fiyat, harcama ağırlıklı zincirleme endeks. Yöntem: [docs/TASARIM.md](docs/TASARIM.md#7-hesap-yöntemi).
 - **Dürüst raporlama:** Her ay için "kapsama" gösterilir: sepetin ne kadarı o ay gerçekten fişte görüldü.
-- **Veri kaynakları:** Kendi fişlerin ve TCMB EVDS üzerinden TÜİK gıda endeksi. İsteğe bağlı ek seriler: ŞOK raf fiyatı ve İzmir hal fiyatı (toptan), kişisel endeksten ayrı gösterilir. Demo için açık bir fiş veri seti (Belçika, 2021-2022) hazır gelir. marketfiyati.org.tr, Migros, A101 ve BİM'den veri **çekilmiyor**, çünkü kullanım koşulları bunu yasaklıyor. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
+- **Veri kaynakları:** Kendi fişlerin (form ya da [CSV şablonu](data/sablon/OKUBENI.md)) ve TCMB EVDS üzerinden TÜİK gıda endeksi. İsteğe bağlı ek seriler: ŞOK raf fiyatı, İzmir hal fiyatı (toptan) ve Open Prices gönüllü fiyatları; kişisel endeksten ayrı, az veri varsa uyarıyla gösterilir. Demo için açık bir fiş veri seti (Belçika, 2021-2022) hazır gelir. marketfiyati.org.tr, Migros, A101 ve BİM'den veri **çekilmiyor**, çünkü kullanım koşulları bunu yasaklıyor. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
 
 Yığın: Python (FastAPI, SQLAlchemy), PostgreSQL, Next.js.
 
@@ -101,13 +101,52 @@ Kapsama düşük: hane aynı ürünü iki ayda birden az almış. Bu, gerçek fi
 
 ## Gerçek veriye geçiş
 
-1. Örnek veriyi sil: `docker compose down -v && docker compose up -d db && sepet veritabani-kur`.
-2. Fişlerini gir: panelde "Fiş ekle" ya da [CSV biçimiyle](data/ornek/OKUBENI.md) `sepet fis-yukle fislerim.csv`.
-3. EVDS anahtarı al: evds3.tcmb.gov.tr'ye üye ol, anahtarı profil sayfasından kopyala, `.env` içinde `EVDS_API_KEY` olarak yaz.
-4. **Seri kodunu bul:** EVDS'de "Tüketici Fiyat Endeksi (2025=100)" başlığı altında "Gıda ve alkolsüz içecekler" serisini aç, kodunu `GIDA_SERI_KODU` olarak yaz. TÜİK Ocak 2026'da baz yılını değiştirdiği için eski kodlar (2003=100) 2026'dan sonra güncellenmiyor.
-5. `sepet evds-cek --baslangic 2025-01` ve `sepet rapor`.
+Kişisel endeks yalnız senin fişlerinden hesaplanır. TÜİK serisi karşılaştırma içindir; ŞOK, İzmir hal ve Open Prices serileri isteğe bağlıdır ve kişisel endekse hiç karışmaz.
+
+### 1. Temiz bir veritabanıyla başla
+
+Uydurma örnek veriyi ana veritabanına yüklediysen sil:
+
+```bash
+docker compose down -v && docker compose up -d db
+cd backend && sepet veritabani-kur
+```
+
+Demo `sepet_demo` veritabanındaysa ana veritabanına dokunmaz. Demo için terminalde `DATABASE_URL` değiştirdiysen yeni bir terminal aç (ya da `unset DATABASE_URL`) ve `.env` içindeki `GIDA_SERI_KODU` değerini geri al.
+
+### 2. Fişlerini gir
+
+Birkaç fiş için panelde **Fiş ekle** yeter. Çok fiş için şablonu kullan:
+
+```bash
+sepet sablon fislerim.csv              # ya da data/sablon/fis_sablonu.csv dosyasını kopyala
+# fislerim.csv'yi Excel ya da Google E-Tablolar'da doldur
+sepet fis-yukle --kuru fislerim.csv    # yazmadan denetler: özet ve olası hatalar
+sepet fis-yukle fislerim.csv
+```
+
+Sütunların anlamı ve örnek satırlar: [data/sablon/OKUBENI.md](data/sablon/OKUBENI.md). Excel'de kaydederken "CSV UTF-8" seç; Google E-Tablolar'da Dosya > İndir > CSV. Noktalı virgül, `05.01.2026` gibi tarihler ve `79,90` gibi tutarlar da okunur.
+
+- **Aynı ürüne hep aynı adı ver.** Endeks ürünleri adından tanır; "Süt 1L" ile "Süt 1 L" iki ayrı ürün olur.
+- Aynı dosyayı yeniden yükleyebilirsin: kayıtlı fişler atlanır. Böylece tek bir dosyaya ekleyerek ilerleyebilirsin.
+- Aylık değişim için en az iki ayın fişi gerekir; yıllık değişim için 13 ay. Kapsama sütunu, sepetin ne kadarının o ay gerçekten fişte görüldüğünü söyler.
+
+### 3. TÜİK karşılaştırmasını bağla
+
+1. EVDS API anahtarını `backend/.env` dosyasına yaz: `EVDS_API_KEY=anahtarın`. Anahtar evds3.tcmb.gov.tr'de üye girişinden sonra profil sayfasında. `.env` dosyası `.gitignore`'da olduğu için repoya gitmez; anahtarı commit'e, ekran görüntüsüne ya da bir mesaja koyma.
+2. **Seri kodunu bul:** EVDS'de "Tüketici Fiyat Endeksi (2025=100)" başlığı altında "Gıda ve alkolsüz içecekler" serisini aç, kodunu `.env` içinde `GIDA_SERI_KODU` olarak yaz. TÜİK Ocak 2026'da baz yılını değiştirdiği için eski kodlar (2003=100) 2026'dan sonra güncellenmiyor.
+3. Çek ve karşılaştır:
+
+```bash
+sepet evds-cek --baslangic 2025-01
+sepet rapor
+```
 
 İlk canlı EVDS çağrısı bu projede henüz denenmedi. Hata alırsan istek biçimi `backend/sepet/evds.py` içindeki `seri_url` fonksiyonunda.
+
+### 4. İsteğe bağlı: ek fiyat serileri
+
+ŞOK raf fiyatı, İzmir hal fiyatı ve Open Prices gönüllü fiyatları için aşağıdaki [Ek fiyat serileri](#ek-fiyat-serileri) bölümüne bak. Bunlar fişlerinin yerine geçmez; az veri varsa panel bunu açıkça yazar.
 
 ### Aylık güncelleme
 
@@ -117,7 +156,11 @@ TÜİK enflasyonu her ayın 3'ünde açıklar. Ayın 4'ünde çalışan bir cron
 0 9 4 * * cd /yol/sepet-takip/backend && .venv/bin/sepet evds-cek >> evds.log 2>&1
 ```
 
-## Ek fiyat serileri: ŞOK raf fiyatı ve İzmir hal fiyatı
+## Ek fiyat serileri
+
+Üç isteğe bağlı kaynak var: ŞOK raf fiyatı, İzmir hal fiyatı (toptan) ve Open Prices gönüllü fiyatları.
+
+### ŞOK raf fiyatı ve İzmir hal fiyatı
 
 Bunlar senin fişlerinin yerine geçmez. Panelde "Ek fiyat serileri" başlığı altında, kişisel endeksten ayrı, kaynağı ve kapsamıyla gösterilir. Migros, A101 ve BİM'in kullanım koşulları otomatik erişimi ya da içerik saklamayı yasakladığı için bu sitelerden veri toplanmaz. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
 
@@ -146,6 +189,25 @@ Günlük cron örneği:
 0 11 * * *  cd /yol/sepet-takip/backend && .venv/bin/sepet hal-cek >> hal.log 2>&1
 ```
 
+### Open Prices gönüllü fiyatları
+
+[Open Prices](https://prices.openfoodfacts.org), Open Food Facts'in açık fiyat veritabanı: fiyatları gönüllüler raf etiketi ya da fiş fotoğrafından girer, veri ODbL lisanslı. Türkiye'de veri çok az: 13 Aralık 2026'da Türk lirası ile 31 fiyat vardı ve hiçbir barkodun iki farklı ayda fiyatı yoktu. Bu yüzden bu seri bugün bir şey göstermez; veri arttıkça işe yarar.
+
+```bash
+sepet op-ozet                     # kaç TL fiyatı var, hangi barkodların birden çok ayda fiyatı var
+sepet izle-ekle --kaynak open-prices --adres BARKOD --ad "Süt 1 L" --birim l --miktar 1
+sepet op-cek --kuru               # önce yazmadan bak
+sepet op-cek
+```
+
+Yalnız izleme listesindeki barkodlar okunur. İndirimli diye işaretlenen fiyatlar alınmaz, aynı gün birden çok fiyat varsa ortalaması alınır. Fiyatı girenin kullanıcı adı ve mağaza konumu saklanmaz. Fiyatlar farklı şehir ve marketlerden gelir, bu yüzden iki ay arasındaki fark mağaza farkı da olabilir.
+
+Var olan bir veritabanına bu kaynağı eklemek için bir kez `sepet veritabani-kur` çalıştır; tablolar silinmez, yalnız kaynak listesi güncellenir.
+
+### Panelde az veri uyarısı
+
+Her ek seri ürün ve fiyat sayısıyla gelir. Ürün sayısı 5'ten azsa, henüz iki ay yoksa ya da bir ayda ürünlerin yarısından azının fiyatı varsa panelde ve `sepet seriler` çıktısında uyarı görünür. Bu uyarılar, az veriden çıkan bir sayının genel fiyat hareketi gibi okunmaması için var.
+
 ## Testler
 
 ```bash
@@ -162,11 +224,12 @@ backend/sepet/servis.py     veritabanı ile çekirdek arası katman
 backend/sepet/api.py        FastAPI uçları: /fisler, /urunler, /endeks, /seriler
 backend/sepet/cli.py        komut satırı: sepet ...
 backend/sepet/evds.py       TCMB EVDS istemcisi
-backend/sepet/toplayici/    ŞOK ve İzmir hal toplayıcıları, kibar HTTP istemcisi
+backend/sepet/toplayici/    ŞOK, İzmir hal ve Open Prices toplayıcıları, kibar HTTP istemcisi
 backend/sepet/demo.py       açık fiş veri setini fiş CSV biçimine çevirir
 backend/sepet/modeller.py   veri modeli
 frontend/                   Next.js panel
 docs/                       tasarım ve veri erişimi notları
+data/sablon/                boş fiş şablonu ve doldurma kılavuzu
 data/ornek/                 uydurma örnek veri
 data/demo/                  gerçek açık fiş verisi (Belçika) ve Eurostat serisi
 ```
@@ -183,11 +246,13 @@ Hal fiyatları: İzmir Büyükşehir Belediyesi Açık Veri Portalı, [CC BY 4.0
 
 Raf fiyatları: ŞOK Marketler'in herkese açık ürün sayfaları; yalnız kişisel endeks hesabında kullanılır, yeniden yayımlanmaz.
 
+Gönüllü fiyatlar: [Open Prices](https://prices.openfoodfacts.org), Open Food Facts katkıcıları, [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). ŞOK sayfalarından okunan fiyatlarla tek bir veri setinde birleştirilip yayımlanmaz.
+
 Demo fişleri: Viaene, E. (2026), *(Un)designing a Grocery Prediction Algorithm*, Zenodo, [doi:10.5281/zenodo.20846790](https://doi.org/10.5281/zenodo.20846790), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Bu projenin biçimine çevrildi; değişiklikler [data/demo/OKUBENI.md](data/demo/OKUBENI.md) içinde.
 
 Demo karşılaştırma serisi: Eurostat (HICP, `prc_hicp_midx`). Eurostat bu türetilmiş kullanımdan sorumlu değildir.
 
-Bu proje TCMB, TÜİK, Eurostat, İzmir Büyükşehir Belediyesi ya da ŞOK ile bağlantılı değildir.
+Bu proje TCMB, TÜİK, Eurostat, İzmir Büyükşehir Belediyesi, Open Food Facts ya da ŞOK ile bağlantılı değildir.
 
 ## Geliştirici
 

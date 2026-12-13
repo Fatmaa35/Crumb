@@ -6,7 +6,7 @@ TÜİK'in gıda enflasyonu ortalama bir hanenin sepetini ölçer. Senin sepetin 
 
 ## 2. Veri erişimi
 
-Ayrıntı: [VERI_ERISIMI.md](VERI_ERISIMI.md). Kısaca: marketfiyati.org.tr'nin koşulları yazılı izinsiz kopyalamayı ve işlemeyi yasaklıyor, bu yüzden oradan veri çekilmiyor. Kaynaklar: kullanıcının fişleri ve TCMB EVDS üzerinden TÜİK gıda endeksi.
+Ayrıntı: [VERI_ERISIMI.md](VERI_ERISIMI.md). Kısaca: marketfiyati.org.tr'nin koşulları yazılı izinsiz kopyalamayı ve işlemeyi yasaklıyor, bu yüzden oradan veri çekilmiyor. Kaynaklar: kullanıcının fişleri ve TCMB EVDS üzerinden TÜİK gıda endeksi. İsteğe bağlı ve ayrı seriler: ŞOK raf fiyatı, İzmir hal fiyatı, Open Prices gönüllü fiyatları.
 
 ## 3. Gereksinimler
 
@@ -125,12 +125,14 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 | K13 | Fiyat belirsizse kayıt yok | Sayfada eski fiyat + kampanya fiyatı gibi iki değer varsa tahmin yürütmek yanlış veri üretir | Bazı günler boş kalır; taşıma kuralı bunu kapatır |
 | K14 | Toplayıcı kategori taramıyor | Kullanım koşullarına ve siteye saygı; az ve seçilmiş ürün yeterli | Ürün listesini kullanıcı elle kuruyor |
 | K15 | Demo için Türkiye dışı açık fiş verisi | Türkiye'den açık lisanslı, tarihli ve satır satır fiş verisi bulunamadı (Aralık 2026). Roboflow'da bakılan fiş setleri nesne algılama için etiketlenmiş fiş görüntüleri (ör. tarih alanının kutusu), ürün ve fiyat metni yok; CORD gibi OCR setlerinde tarih yok; Open Prices'ta (ODbL) Türkiye'den yalnız 31 fiyat var | Demo euro ve 2021-2022 fiyatlarıyla; Türkiye için sonuç çıkarılamaz. Demo ayrı veritabanında tutulur, karşılaştırma aynı ülkenin resmî serisiyle (Eurostat) yapılır |
+| K16 | Ek seriler az veri uyarısıyla gelir | Az ürün ya da düşük kapsamayla hesaplanan bir endeks, yanıltıcı biçimde kesin görünür | Uyarı koşulları basit eşikler (5 ürün, %50 kapsama); istatistiksel bir güven aralığı değil |
+| K17 | Fiş CSV'si yeniden yüklenince kayıtlı fişler atlanır | Aynı dosyayı iki kez yüklemek harcama ağırlıklarını ikiye katlar | Aynı gün, aynı mağazada aynı ürün ve tutarlarla gerçekten iki fiş varsa `--tekrar` gerekir |
 
 ## 9. Bilinen sınırlar
 
 - **Küçük örneklem:** Bir hanenin ayda birkaç fişi istatistiksel olarak gürültülü. Kapsama oranı bunu görünür kılar; düşük kapsamalı aylar dikkatle okunmalı.
 - **Ürün eşleme:** "Süt 1 L" ile "Süt 1lt" farklı ürün sayılır. Otomatik tamamlama (sonraki adım) bunu azaltır.
-- **Raf fiyatı ödenen fiyat değil:** ŞOK sitesindeki fiyat kampanyalı olabilir, şubeye göre değişebilir. Hal fiyatı toptandır. İkisi de "senin enflasyonun" değildir; yalnız bağlam verir.
+- **Raf fiyatı ödenen fiyat değil:** ŞOK sitesindeki fiyat kampanyalı olabilir, şubeye göre değişebilir. Hal fiyatı toptandır. Open Prices fiyatları farklı şehir ve marketlerden gelir. Hiçbiri "senin enflasyonun" değildir; yalnız bağlam verir.
 - **Kategori farkı:** Kişisel sepette temizlik ürünü varsa TÜİK gıda endeksiyle birebir aynı şeyi ölçmez. Karşılaştırma yalnız gıda kategorileriyle yapılırsa daha adil olur (sonraki adım).
 
 - **Demo verisi:** Açık fiş setindeki hanelerin ülkesi kaynakta yazmıyor; 2 numaralı hanenin Belçika'da olduğu mağaza adlarından tahmin ediliyor. Paket miktarı ürün adından okunuyor; okunamayan ürünler adet sayılıyor. Bu birim fiyatın düzeyini etkiler, aynı ürünün aylar arası değişimini etkilemez.
@@ -139,6 +141,7 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 
 - EVDS 3 istek biçimi ve yeni gıda serisinin kodu canlı olarak denenmedi (bu ortamdan EVDS'ye erişilemedi).
 - ŞOK ürün sayfasının ham HTML'i görülemedi. Okuyucu önce JSON-LD, sonra `itemprop="price"`, en son sayfa metnindeki tek fiyatı dener. İlk çalıştırma `sepet sok-cek --kuru` ile yapılmalı ve her ürün için okunan fiyat sitedekiyle karşılaştırılmalı.
+- Open Prices API'si bu ortamdan doğrudan çağrılamadı; yanıt alanları (product_code, price, price_is_discounted, currency, date, duplicate_of) ve `product_code`, `currency`, `page`, `size` süzgeçleri 13 Aralık 2026.da tarayıcıdan görüldü. İlk çalıştırma `sepet op-cek --kuru` ile yapılmalı.
 - İzmir portalının "Güncel" kaynağının alanları 2024 kaynağıyla aynı varsayıldı (TARIH, MAL_ADI, BIRIM, ORTALAMA_UCRET). `sepet hal-cek --kuru` ile doğrulanmalı.
 
 ## 11. Benzer çalışma: birtohum/sepet-enflasyonu
