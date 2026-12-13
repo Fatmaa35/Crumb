@@ -2,7 +2,7 @@ import type { DisSeri } from "../lib/api";
 
 const yuzde = (v: number | null) => (v === null ? "–" : `%${v.toLocaleString("tr-TR")}`);
 
-/** Raf ve hal fiyatı serileri. Kişisel endeksten ayrı gösterilir, grafiğe karıştırılmaz. */
+/** Raf, hal ve gönüllü fiyat serileri. Kişisel endeksten ayrı gösterilir, grafiğe karıştırılmaz. */
 export default function DisSeriler({ seriler }: { seriler: DisSeri[] }) {
   if (seriler.length === 0) return null;
   return (
@@ -16,8 +16,15 @@ export default function DisSeriler({ seriler }: { seriler: DisSeri[] }) {
         <div key={s.kaynak} className="dis-seri">
           <h3>{s.ad}</h3>
           <p className="not">
-            {s.urun_sayisi} ürün, {s.agirlik}, {s.baz}. {s.not}
+            {s.urun_sayisi} ürün, {s.gozlem_sayisi} fiyat, {s.agirlik}, {s.baz}. {s.not}
           </p>
+          {s.uyarilar.length > 0 && (
+            <ul className="veri-uyarisi" aria-label="Veri uyarıları">
+              {s.uyarilar.map((u) => (
+                <li key={u}>{u}</li>
+              ))}
+            </ul>
+          )}
           <table>
             <thead>
               <tr><th>Ay</th><th>Endeks</th><th>Aylık</th><th>Yıllık</th><th>Kapsama</th></tr>

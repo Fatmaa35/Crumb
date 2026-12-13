@@ -27,12 +27,14 @@ export async function endeksGetir(): Promise<Endeks> {
 export type DisSeri = {
   kaynak: string;
   ad: string;
-  tur: "raf" | "hal";
+  tur: "raf" | "hal" | "gonullu";
   not: string;
   agirlik: string;
   urun_sayisi: number;
   gozlem_sayisi: number;
   baz: string;
+  /** Verinin neden yetersiz olabileceği; boşsa uyarı yok. */
+  uyarilar: string[];
   aylar: { ay: string; endeks: number; aylik_yuzde: number | null; yillik_yuzde: number | null; kapsama: number }[];
 };
 
