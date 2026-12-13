@@ -11,6 +11,7 @@ export default function KokDuzen({ children }: { children: ReactNode }) {
           <a href="/">Sepet Takip</a>
           <nav>
             <a href="/">Endeks</a>
+            <a href="/fis-oku">Fiş okut</a>
             <a href="/fis-ekle">Fiş ekle</a>
           </nav>
         </header>

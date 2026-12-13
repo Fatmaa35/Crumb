@@ -1,5 +1,41 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** Tarayıcıda çalışan sayfalar için API adresi. NEXT_PUBLIC_API_URL verilmemişse sayfanın açıldığı
+ * bilgisayarın 8000 portu kullanılır; böylece panel telefondan http://192.168.x.x:3000 ile
+ * açıldığında istekler de aynı bilgisayara gider ("localhost" telefonun kendisi olurdu). */
+export function istemciApiUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+  if (typeof window === "undefined") return API_URL;
+  return `${window.location.protocol}//${window.location.hostname}:8000`;
+}
+
+export type OkunanSatir = {
+  urun: string;
+  /** OCR'ın okuduğu ad; `urun` kayıtlı bir ürünle eşleştiyse farklıdır. */
+  okunan_ad: string;
+  kayitli_urun: boolean;
+  birim: "kg" | "l" | "adet";
+  adet: number;
+  paket_miktari: number;
+  tutar: number;
+  guven: number;
+  uyarilar: string[];
+};
+
+export type OkunanFis = {
+  tarih: string | null;
+  zincir: string | null;
+  satirlar: OkunanSatir[];
+  fis_toplami: number | null;
+  satir_toplami: number;
+  toplam_tutuyor: boolean | null;
+  eksik_tutar: number | null;
+  uyarilar: string[];
+  ham_metin: string[];
+  sure_sn: number;
+  motor: string;
+};
+
 export type EndeksAy = {
   ay: string;
   kisisel_endeks: number;

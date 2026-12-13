@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { API_URL } from "../../lib/api";
+import { istemciApiUrl } from "../../lib/api";
 
-// MVP: tek satırlık fiş. Çok satırlı fiş ve fotoğraftan okuma sonraki adımlar.
+// Tek satırlık hızlı giriş. Bütün bir fiş için /fis-oku (fotoğraftan okuma) ya da CSV şablonu.
 export default function FisEkle() {
   const [durum, setDurum] = useState<string>("");
 
@@ -21,7 +21,7 @@ export default function FisEkle() {
         tutar: Number(String(f.get("tutar")).replace(",", ".")),
       }],
     };
-    const yanit = await fetch(`${API_URL}/fisler`, {
+    const yanit = await fetch(`${istemciApiUrl()}/fisler`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(govde),
