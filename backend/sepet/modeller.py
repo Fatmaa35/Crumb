@@ -38,7 +38,7 @@ class Fis(Taban):
     id: Mapped[int] = mapped_column(primary_key=True)
     tarih: Mapped[date] = mapped_column(Date, index=True)
     magaza_id: Mapped[int | None] = mapped_column(ForeignKey("magaza.id"))
-    kaynak: Mapped[str] = mapped_column(String(20), default="manuel")  # manuel | csv
+    kaynak: Mapped[str] = mapped_column(String(20), default="manuel")  # manuel | csv | kamera
 
     magaza: Mapped[Magaza | None] = relationship()
     satirlar: Mapped[list["FisSatiri"]] = relationship(back_populates="fis", cascade="all, delete-orphan")

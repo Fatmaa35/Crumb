@@ -58,6 +58,41 @@ def sablon(args) -> None:
     print("Sütunların anlamı: data/sablon/OKUBENI.md. Yüklemeden önce: sepet fis-yukle --kuru " + args.dosya)
 
 
+def fis_oku(args) -> None:
+    """Fotoğrafları okur ve şablon CSV'sine ekler. Veritabanına yazmaz: önce dosyayı kontrol et."""
+    try:
+        from .fis_okuma import goruntu, motor, okuyucu
+    except ImportError:
+        sys.exit("Fiş okuma kurulu değil. backend klasöründe: pip install -e \".[ocr]\"")
+    cikti = Path(args.cikti)
+    for foto in args.fotolar:
+        try:
+            sonuc = okuyucu.fis_oku(Path(foto).read_bytes(), args.motor or ayarlar.ocr_motoru)
+        except (goruntu.GoruntuHatasi, motor.MotorYok, OSError) as e:
+            print(f"{foto}: {e}")
+            continue
+        fis = sonuc.fis
+        print(f"\n{foto}: {len(fis.satirlar)} satır, tarih {fis.tarih or '?'}, {sonuc.sure_sn} sn")
+        for sat in fis.satirlar:
+            not_ = f"  <- {'; '.join(sat.uyarilar)}" if sat.uyarilar else ""
+            print(f"  {sat.urun[:34]:34} {sat.adet:g} x {sat.paket_miktari:g} {sat.birim:4} {sat.tutar:9.2f}{not_}")
+        if fis.toplam_tutuyor:
+            print(f"  Satırların toplamı fişteki TOPLAM ile tutuyor: {fis.toplam:.2f} TL")
+        for uyari in fis.uyarilar:
+            print(f"  UYARI: {uyari}")
+        if args.yazdir or not fis.satirlar:
+            continue
+        if fis.tarih is None and not args.tarih:
+            print("  Tarih okunamadığı için dosyaya eklenmedi; --tarih 2026-01-05 ile yeniden çalıştır.")
+            continue
+        tarih = fis.tarih or date.fromisoformat(args.tarih)
+        girdiler = [servis.SatirGirdi(s.urun, s.birim, s.adet, s.paket_miktari, s.tutar) for s in fis.satirlar]
+        iceaktar.fis_csv_ekle(cikti, tarih, args.zincir or fis.zincir, args.sube or "", girdiler)
+        print(f"  {cikti} dosyasına eklendi.")
+    if not args.yazdir and cikti.exists():
+        print(f"\nDosyayı Excel'de kontrol et (özellikle uyarılı satırları), sonra: sepet fis-yukle --kuru {cikti}")
+
+
 def resmi_yukle(args) -> None:
     degerler = iceaktar.resmi_csv_oku(Path(args.dosya))
     with OturumYap.begin() as s:
@@ -286,6 +321,16 @@ def main(argv: list[str] | None = None) -> None:
     k = alt.add_parser("sablon", help="Boş fiş şablonu (CSV) yazar")
     k.add_argument("dosya", nargs="?", default="fislerim.csv")
     k.set_defaults(f=sablon)
+
+    k = alt.add_parser("fis-oku", help="Fiş fotoğraflarını okur, satırları şablon CSV'sine ekler (veritabanına yazmaz)")
+    k.add_argument("fotolar", nargs="+", help="JPEG ya da PNG fiş fotoğrafları")
+    k.add_argument("--cikti", default="fislerim.csv", help="eklenecek CSV dosyası (yoksa oluşturulur)")
+    k.add_argument("--zincir", help="okunan market adının yerine bunu yaz")
+    k.add_argument("--sube", help="şube adı")
+    k.add_argument("--tarih", help="tarih okunamazsa kullanılacak tarih (2026-01-05)")
+    k.add_argument("--motor", choices=["rapidocr", "tesseract"], help="OCR motoru (varsayılan: OCR_MOTORU ayarı)")
+    k.add_argument("--yazdir", action="store_true", help="yalnız ekrana yazdır, dosyaya ekleme")
+    k.set_defaults(f=fis_oku)
 
     k = alt.add_parser("resmi-yukle", help="Resmî aylık seriyi CSV'den yükler (ay,deger)")
     k.add_argument("dosya")

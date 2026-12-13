@@ -148,6 +148,50 @@ def sablon_yaz(yol: Path) -> None:
     yol.write_text(";".join(FIS_SUTUNLARI) + "\n", encoding="utf-8-sig")
 
 
+def _tr_sayi(x: float) -> str:
+    """79.9 → '79,9'; 0.5 → '0,5'. Türkçe Excel'in doğrudan sayı olarak okuduğu biçim."""
+    metin = f"{x:.3f}".rstrip("0").rstrip(".")
+    return metin.replace(".", ",")
+
+
+def fis_csv_satirlari(tarih: date, zincir: str | None, sube: str, satirlar: list[SatirGirdi]) -> list[str]:
+    """Bir fişi şablon biçiminde CSV satırlarına çevirir (başlıksız, noktalı virgüllü)."""
+    def hucre(metin: str) -> str:
+        metin = metin.replace("\n", " ").strip()
+        return f'"{metin.replace(chr(34), chr(34) * 2)}"' if any(c in metin for c in ';"') else metin
+
+    return [
+        ";".join([
+            f"{tarih:%d.%m.%Y}", hucre(zincir or ""), hucre(sube or ""), hucre(sat.urun), sat.birim,
+            hucre(sat.kategori or ""), _tr_sayi(sat.adet), _tr_sayi(sat.paket_miktari), f"{sat.tutar:.2f}".replace(".", ","),
+        ])
+        for sat in satirlar
+    ]
+
+
+def fis_csv_metni(tarih: date, zincir: str | None, sube: str, satirlar: list[SatirGirdi]) -> str:
+    """Başlıklı, tek fişlik şablon CSV'si. `fis-yukle` ve Excel doğrudan okur."""
+    return "\n".join([";".join(FIS_SUTUNLARI), *fis_csv_satirlari(tarih, zincir, sube, satirlar)]) + "\n"
+
+
+def fis_csv_ekle(yol: Path, tarih: date, zincir: str | None, sube: str, satirlar: list[SatirGirdi]) -> None:
+    """Fişi şablon dosyasının sonuna ekler; dosya yoksa başlıkla oluşturur.
+    Var olan dosyanın ayırıcısı virgülse yeni satırlar da virgülle yazılmaz; karışmaması için hata verilir."""
+    if not yol.exists():
+        yol.write_text(fis_csv_metni(tarih, zincir, sube, satirlar), encoding="utf-8-sig")
+        return
+    try:
+        metin = yol.read_bytes().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError(f"{yol.name} Windows Türkçe kodlamasıyla kaydedilmiş; karışmaması için yeni bir dosya adı ver.")
+    ilk = metin.split("\n", 1)[0]
+    if ilk.count(";") < ilk.count(","):
+        raise ValueError(f"{yol.name} virgülle ayrılmış; fiş noktalı virgülle eklenemez. Yeni bir dosya adı ver.")
+    ek = "\n".join(fis_csv_satirlari(tarih, zincir, sube, satirlar)) + "\n"
+    with open(yol, "a", encoding="utf-8") as f:
+        f.write(("" if metin.endswith("\n") else "\n") + ek)
+
+
 def resmi_csv_oku(yol: Path) -> dict[Ay, float]:
     """Sütunlar: ay (YYYY-MM), deger."""
     with open(yol, newline="", encoding="utf-8") as f:

@@ -1,6 +1,8 @@
 """Veritabanı ile hesap çekirdeği (endeks.py) arasındaki ince katman.
 API ve komut satırı aynı fonksiyonları kullanır."""
 
+import difflib
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
@@ -33,6 +35,27 @@ def urun_bul_ya_da_yap(s: Session, ad: str, birim: str, kategori: str | None = N
         # Aynı ürün farklı birimle girilirse birim fiyatlar karşılaştırılamaz.
         raise ValueError(f"'{ad}' daha önce '{urun.birim}' birimiyle kaydedildi, '{birim}' verildi")
     return urun
+
+
+def _katla(ad: str) -> str:
+    ad = ad.replace("İ", "I").replace("ı", "i").upper()
+    ad = "".join(c for c in unicodedata.normalize("NFKD", ad) if not unicodedata.combining(c))
+    return " ".join(ad.replace(".", " ").split())
+
+
+def urun_eslestir(s: Session, ad: str, birim: str | None = None, esik: float = 0.85) -> str | None:
+    """Fişten okunan ada en çok benzeyen kayıtlı ürünün adı. Endeks ürünleri adından tanıdığı için
+    'SÜT TAM YAĞLI 1 L' her fişte aynı ada bağlanmalı. Büyük/küçük harf ve Türkçe harf farkı
+    (İ/I, Ğ/G) yok sayılır. Yeterince benzeyen yoksa None."""
+    hedef = _katla(ad)
+    en_iyi, en_iyi_oran = None, esik
+    for urun in s.scalars(select(Urun)):
+        if birim and urun.birim != birim:
+            continue
+        oran = difflib.SequenceMatcher(None, hedef, _katla(urun.ad)).ratio()
+        if oran > en_iyi_oran or (oran == en_iyi_oran and en_iyi is None):
+            en_iyi, en_iyi_oran = urun.ad, oran
+    return en_iyi
 
 
 def magaza_bul_ya_da_yap(s: Session, zincir: str, sube: str = "") -> Magaza:

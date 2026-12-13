@@ -17,6 +17,11 @@ class Ayarlar(BaseSettings):
     toplayici_kimligi: str = "sepet-takip/0.2 (kisisel fiyat takibi, ticari degil)"
     toplayici_bekleme_sn: float = 5.0
     sok_en_cok_urun: int = 40
+    # Panele telefondan erişmek için bilgisayarın yerel ağ adresini ekle (virgülle ayır), ör.
+    # CORS_KAYNAKLARI=http://localhost:3000,http://192.168.1.20:3000
+    cors_kaynaklari: str = "http://localhost:3000"
+    # Fiş fotoğrafı okuma: rapidocr (varsayılan) ya da tesseract. İkisi de bilgisayarda yerel çalışır.
+    ocr_motoru: str = "rapidocr"
 
 
 ayarlar = Ayarlar()
