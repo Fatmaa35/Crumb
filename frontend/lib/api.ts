@@ -1,20 +1,126 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Ön yüzün arka uçla konuşma katmanı: adres, giriş anahtarı ve türler.
+//
+// Tarayıcı istekleri varsayılan olarak aynı adresteki /api yoluna gider; Next.js bunları arka uca
+// iletir (next.config.ts). Böylece panel telefondan, HTTPS üzerinden ya da başka bir adresle
+// açıldığında da istekler doğru bilgisayara gider ve tarayıcı karışık içerik (HTTPS sayfada HTTP
+// istek) engeline takılmaz.
 
-/** Tarayıcıda çalışan sayfalar için API adresi. NEXT_PUBLIC_API_URL verilmemişse sayfanın açıldığı
- * bilgisayarın 8000 portu kullanılır; böylece panel telefondan http://192.168.x.x:3000 ile
- * açıldığında istekler de aynı bilgisayara gider ("localhost" telefonun kendisi olurdu). */
 export function istemciApiUrl(): string {
-  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
-  if (typeof window === "undefined") return API_URL;
-  return `${window.location.protocol}//${window.location.hostname}:8000`;
+  return process.env.NEXT_PUBLIC_API_URL ?? "/api";
 }
+
+// --- Giriş -----------------------------------------------------------------
+
+const ANAHTAR = "sepet.anahtar";
+const AD = "sepet.ad";
+
+export type Oturum = { ad: string; anahtar: string };
+
+export function oturum(): Oturum | null {
+  if (typeof window === "undefined") return null;
+  const anahtar = localStorage.getItem(ANAHTAR);
+  const ad = localStorage.getItem(AD);
+  return anahtar && ad ? { ad, anahtar } : null;
+}
+
+export function oturumAc(o: Oturum) {
+  localStorage.setItem(ANAHTAR, o.anahtar);
+  localStorage.setItem(AD, o.ad);
+}
+
+/** Çıkışta telefonda kalan kişisel kopyaları da siler (pano ve ürün listesi). Bekleyen fişler
+ * silinmez: henüz gönderilmediler; bekleyen.ts onları kişiye göre ayırır. */
+export function oturumKapat() {
+  const ad = localStorage.getItem(AD);
+  localStorage.removeItem(ANAHTAR);
+  localStorage.removeItem(AD);
+  if (ad) {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(`sepet.pano.${ad}.`) || k === `sepet.urunler.${ad}`) localStorage.removeItem(k);
+  }
+}
+
+export function giriseGit() {
+  const sonra = encodeURIComponent(window.location.pathname + window.location.search);
+  window.location.href = `/giris?sonra=${sonra}`;
+}
+
+// --- İstek -----------------------------------------------------------------
+
+/** Sunucuya hiç ulaşılamadı (telefon evin ağında değil, bilgisayar kapalı ya da çevrimdışı). */
+export class BaglantiYok extends Error {
+  constructor() {
+    super("Sunucuya ulaşılamadı");
+  }
+}
+
+/** Sunucu isteği reddetti; `durum` HTTP kodu, mesaj sunucunun açıklaması. */
+export class ApiHatasi extends Error {
+  constructor(public durum: number, mesaj: string) {
+    super(mesaj);
+  }
+}
+
+function hataMetni(detay: unknown): string {
+  if (typeof detay === "string") return detay;
+  if (Array.isArray(detay)) return detay.map((d) => (d as { msg?: string }).msg ?? JSON.stringify(d)).join("; ");
+  return JSON.stringify(detay);
+}
+
+/** Giriş anahtarını ekleyerek istek atar. 401 gelirse oturumu kapatır ve giriş sayfasına yollar. */
+export async function api(yol: string, ayar: RequestInit = {}): Promise<Response> {
+  const o = oturum();
+  const basliklar = new Headers(ayar.headers);
+  if (o) basliklar.set("Authorization", `Bearer ${o.anahtar}`);
+  let yanit: Response;
+  try {
+    yanit = await fetch(`${istemciApiUrl()}${yol}`, { ...ayar, headers: basliklar, cache: "no-store" });
+  } catch {
+    throw new BaglantiYok();
+  }
+  // Next.js vekili arka uca ulaşamazsa 500/502/504 döner; bunu da bağlantı yok say.
+  if ([500, 502, 503, 504].includes(yanit.status) && !(yanit.headers.get("content-type") ?? "").includes("json")) {
+    throw new BaglantiYok();
+  }
+  if (yanit.status === 401 && o) {
+    oturumKapat();
+    giriseGit();
+  }
+  if (!yanit.ok) {
+    const govde = await yanit.json().catch(() => ({}));
+    throw new ApiHatasi(yanit.status, hataMetni((govde as { detail?: unknown }).detail ?? yanit.statusText));
+  }
+  return yanit;
+}
+
+export async function apiJson<T>(yol: string, ayar: RequestInit = {}): Promise<T> {
+  return (await api(yol, ayar)).json();
+}
+
+export function jsonGonder(yontem: string, govde: unknown): RequestInit {
+  return { method: yontem, headers: { "Content-Type": "application/json" }, body: JSON.stringify(govde) };
+}
+
+// --- Türler ----------------------------------------------------------------
+
+export type Birim = "kg" | "l" | "adet";
+
+export type SatirGirdi = { urun: string; birim: Birim; adet: number; paket_miktari: number; tutar: number; kategori?: string | null };
+
+export type FisGirdi = {
+  tarih: string;
+  zincir: string | null;
+  sube: string;
+  kaynak: "manuel" | "kamera";
+  tekrar?: boolean;
+  satirlar: SatirGirdi[];
+};
 
 export type OkunanSatir = {
   urun: string;
   /** OCR'ın okuduğu ad; `urun` kayıtlı bir ürünle eşleştiyse farklıdır. */
   okunan_ad: string;
   kayitli_urun: boolean;
-  birim: "kg" | "l" | "adet";
+  birim: Birim;
   adet: number;
   paket_miktari: number;
   tutar: number;
@@ -47,18 +153,52 @@ export type EndeksAy = {
   resmi_yillik_yuzde: number | null;
 };
 
-export type Endeks = {
+export type KategoriSatiri = {
+  kategori: string;
+  harcama: number;
+  pay: number;
+  urun_sayisi: number;
+  tahmini_urun_sayisi: number;
+  degisim_yuzde: number | null;
+  son_aylik_yuzde: number | null;
+  seri: { ay: string; endeks: number }[];
+  uyari: string | null;
+};
+
+export type UrunDegisimi = {
+  urun: string;
+  birim: string;
+  ilk_ay: string;
+  son_ay: string;
+  ilk_birim_fiyat: number;
+  son_birim_fiyat: number;
+  degisim_yuzde: number;
+  ay_sayisi: number;
+  harcama: number;
+};
+
+export type Donem = "tum" | "yil";
+
+export type Pano = {
+  donem: Donem;
   resmi_seri: string | null;
   resmi_ad: string | null;
   resmi_kaynak: string | null;
+  ozet: {
+    fis_sayisi: number;
+    toplam_fis_sayisi: number;
+    urun_sayisi: number;
+    harcama: number;
+    ilk_tarih: string | null;
+    son_tarih: string | null;
+  };
+  donem_degisimi: { bas_ay: string | null; son_ay: string | null; kisisel_yuzde: number | null; resmi_yuzde: number | null };
   aylar: EndeksAy[];
+  aylik_harcama: { ay: string; harcama: number }[];
+  kategoriler: KategoriSatiri[];
+  urunler: { karsilastirilabilir_urun: number; toplam_urun: number; artanlar: UrunDegisimi[]; dusenler: UrunDegisimi[] };
+  uyarilar: string[];
 };
-
-export async function endeksGetir(): Promise<Endeks> {
-  const yanit = await fetch(`${API_URL}/endeks`, { cache: "no-store" });
-  if (!yanit.ok) throw new Error(`API hatası: ${yanit.status}`);
-  return yanit.json();
-}
 
 export type DisSeri = {
   kaynak: string;
@@ -74,8 +214,36 @@ export type DisSeri = {
   aylar: { ay: string; endeks: number; aylik_yuzde: number | null; yillik_yuzde: number | null; kapsama: number }[];
 };
 
-export async function serilerGetir(): Promise<DisSeri[]> {
-  const yanit = await fetch(`${API_URL}/seriler`, { cache: "no-store" });
-  if (!yanit.ok) return []; // ek seriler isteğe bağlı; yoksa sayfa yine çalışır
-  return yanit.json();
-}
+export type GecmisSatir = {
+  urun: string;
+  birim: Birim;
+  kategori: string;
+  adet: number;
+  paket_miktari: number;
+  tutar: number;
+  birim_fiyat: number;
+};
+
+export type GecmisFis = {
+  id: number;
+  tarih: string;
+  zincir: string | null;
+  sube: string;
+  kaynak: "manuel" | "csv" | "kamera";
+  eklenme: string | null;
+  satir_sayisi: number;
+  toplam: number;
+  satirlar: GecmisSatir[];
+};
+
+export type YuklemeOzeti = {
+  fis_sayisi: number;
+  satir_sayisi: number;
+  urun_sayisi: number;
+  ilk_tarih: string;
+  son_tarih: string;
+  uyarilar: string[];
+  kuru: boolean;
+  yuklenen: number;
+  atlanan: number;
+};

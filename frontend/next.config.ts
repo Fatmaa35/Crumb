@@ -1,9 +1,27 @@
 import type { NextConfig } from "next";
 
-// `next dev` her açılışta AGENTS.md üretmesin.
+// Arka ucun adresi. Panel /api/... isteklerini buraya iletir; tarayıcı arka uca doğrudan bağlanmaz.
+const API_URL = process.env.API_URL ?? "http://localhost:8000";
+
 const ayar: NextConfig = {
+  // `next dev` her açılışta AGENTS.md üretmesin.
   agentRules: false,
   experimental: { agentUpgrade: false },
+  async rewrites() {
+    return [{ source: "/api/:yol*", destination: `${API_URL}/:yol*` }];
+  },
+  async headers() {
+    return [
+      {
+        // Service worker her açılışta yeniden denetlensin; yeni sürüm bekletilmeden gelsin.
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
+    ];
+  },
 };
 
 export default ayar;
