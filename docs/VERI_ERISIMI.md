@@ -93,9 +93,13 @@ Türkiye'den açık lisanslı, tarihli ve satır satır bir fiş veri seti bulun
 3. **ŞOK raf fiyatları:** izleme listesindeki ürünler, ayrı seri olarak.
 4. **İzmir hal fiyatları:** toptan, ayrı seri olarak, CC BY 4.0 atfıyla.
 5. **Open Prices gönüllü fiyatları:** izleme listesindeki barkodlar, ayrı seri olarak, ODbL atfıyla. Türkiye'de veri çok az.
-6. **marketfiyati:** yalnız TÜBİTAK BİLGEM yazılı izin verirse. İzin gelirse yeni bir içe aktarma modülü eklenir; veri modeli (`magaza`, `urun`, gözlemler) buna hazır.
+6. **marketfiyati:** kullanılmıyor. TÜBİTAK BİLGEM veri ya da API veremeyeceğini yazılı olarak bildirdi (aşağıda).
 
-## İzin isteği taslağı (gönderilmedi)
+## İzin isteği ve yanıt
+
+TÜBİTAK BİLGEM'e bu proje için veri kullanım izni soruldu. BİLGEM 14 Aralık 2026'da yazılı olarak marketfiyati verisini ya da bir API'yi veremeyeceğini bildirdi; yanıta göre veri paylaşımı yalnız bakanlıklarla, resmî protokol çerçevesinde yapılıyor. Bu yüzden marketfiyati bu projede kullanılmayacak ve konu kapandı.
+
+Başvuru için hazırlanan taslak:
 
 Kime: marketfiyati.iletisim@tubitak.gov.tr
 Konu: marketfiyati.org.tr verisinin ticari olmayan bir öğrenci projesinde kullanımı için izin talebi

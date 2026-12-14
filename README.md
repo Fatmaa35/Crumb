@@ -6,13 +6,16 @@ Kendi market fişlerinden **kişisel sepet enflasyonunu** hesaplar ve TÜİK'in 
 
 - **Hesap:** Fiş satırlarından birim fiyat (TL/kg, TL/l, TL/adet), aylık medyan fiyat, harcama ağırlıklı zincirleme endeks. Yöntem: [docs/TASARIM.md](docs/TASARIM.md#7-hesap-yöntemi).
 - **Dürüst raporlama:** Her ay için "kapsama" gösterilir: sepetin ne kadarı o ay gerçekten fişte görüldü.
+- **Kendi hesabın:** Her kullanıcı kendi fişlerini görür. Geçmiş sayfasında bütün fişlerin, satırları, silme, CSV yedeği ve toplu yükleme var.
+- **Pano:** Tek cümlelik özet ("sepetin %28 pahalandı, resmî gıda %31"), kişisel ve resmî endeks grafiği, aylık harcama, harcamanın kategorilere dağılımı, en çok pahalanan ve ucuzlayan ürünler. Veri azsa uyarı çıkar.
+- **Telefona yüklenir (PWA):** Ana ekrana eklenir, uygulama gibi açılır. Bağlantı yokken girilen fişler ve çekilen fiş fotoğrafları telefonda bekler, bağlantı gelince gönderilir.
 - **Veri kaynakları:** Kendi fişlerin (form ya da [CSV şablonu](data/sablon/OKUBENI.md)) ve TCMB EVDS üzerinden TÜİK gıda endeksi. İsteğe bağlı ek seriler: ŞOK raf fiyatı, İzmir hal fiyatı (toptan) ve Open Prices gönüllü fiyatları; kişisel endeksten ayrı, az veri varsa uyarıyla gösterilir. Demo için açık bir fiş veri seti (Belçika, 2021-2022) hazır gelir. marketfiyati.org.tr, Migros, A101 ve BİM'den veri **çekilmiyor**, çünkü kullanım koşulları bunu yasaklıyor. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
 
 Yığın: Python (FastAPI, SQLAlchemy), PostgreSQL, Next.js.
 
 ## Ekran görüntüleri
 
-Kişisel sepet ve karşılaştırma serisi (uydurma örnek veriyle, gerçek fiyat değildir):
+Görüntüler panelin hesaplardan ve panodan önceki sürümünden. Kişisel sepet ve karşılaştırma serisi (uydurma örnek veriyle, gerçek fiyat değildir):
 
 ![Panel: uydurma örnek veriyle endeks grafiği ve aylık tablo](docs/ekran/panel.png)
 
@@ -42,10 +45,11 @@ pip install -e ".[dev]"
 cp .env.ornek .env
 sepet veritabani-kur
 
-# 3. Uydurma örnek veriyle dene (gerçek fiyat değildir, bkz. data/ornek/OKUBENI.md)
-sepet fis-yukle ../data/ornek/fisler.csv
+# 3. Hesabını aç ve uydurma örnek veriyle dene (gerçek fiyat değildir, bkz. data/ornek/OKUBENI.md)
+sepet kullanici-ekle fatma             # parolayı sorar; panelde bununla giriş yaparsın
+sepet fis-yukle ../data/ornek/fisler.csv --kullanici fatma
 sepet resmi-yukle ../data/ornek/resmi_gida_UYDURMA.csv --kod ORNEK.GIDA.UYDURMA --ad "Uydurma gıda serisi"
-sepet rapor --seri ORNEK.GIDA.UYDURMA
+sepet rapor --seri ORNEK.GIDA.UYDURMA --kullanici fatma
 
 # 4. API
 uvicorn sepet.api:app --reload        # http://localhost:8000/docs
@@ -53,6 +57,8 @@ uvicorn sepet.api:app --reload        # http://localhost:8000/docs
 # 5. Panel (ayrı terminal)
 cd frontend && npm install && npm run dev   # http://localhost:3000
 ```
+
+Panelde hesap açmak için komut satırı şart değil: giriş sayfasındaki **Hesap aç** da olur. Yalnız kendin kullanacaksan hesabını açtıktan sonra `backend/.env` içine `KAYIT_ACIK=false` yazarak yeni hesap açılmasını kapatabilirsin.
 
 **Windows (PowerShell):** 2. adımda sanal ortamı şöyle aç; diğer komutlar aynıdır. `py -0p` kurulu Python sürümlerini listeler, 3.11 ya da üstünü seç.
 
@@ -75,13 +81,14 @@ createdb -h localhost -U sepet sepet_demo   # ya da: docker compose exec db crea
 export DATABASE_URL=postgresql+psycopg://sepet:sepet@localhost:5432/sepet_demo
 
 sepet veritabani-kur
-sepet fis-yukle ../data/demo/hane2_fisler.csv
+sepet kullanici-ekle demo
+sepet fis-yukle ../data/demo/hane2_fisler.csv --kullanici demo
 sepet resmi-yukle ../data/demo/eurostat_be_gida_icecek.csv --kod EUROSTAT.BE.CP01 \
   --ad "Belçika HICP gıda ve alkolsüz içecekler" --kaynak "Eurostat prc_hicp_midx, 2015=100"
-sepet rapor --seri EUROSTAT.BE.CP01
+sepet rapor --seri EUROSTAT.BE.CP01 --kullanici demo
 ```
 
-Panelde görmek için API'yi aynı `DATABASE_URL` ile başlat ve `.env` içinde geçici olarak `GIDA_SERI_KODU=EUROSTAT.BE.CP01` yaz. Başka bir haneyi denemek için:
+Panelde görmek için API'yi aynı `DATABASE_URL` ile başlat, `.env` içinde geçici olarak `GIDA_SERI_KODU=EUROSTAT.BE.CP01` yaz ve `demo` hesabıyla giriş yap. Başka bir haneyi denemek için:
 
 ```bash
 sepet demo-donustur --girdi ../data/demo/kaynak/viaene_DATA_GROCERIES_H1-5.csv --hane 3 --cikti hane3.csv
@@ -110,19 +117,20 @@ Uydurma örnek veriyi ana veritabanına yüklediysen sil:
 ```bash
 docker compose down -v && docker compose up -d db
 cd backend && sepet veritabani-kur
+sepet kullanici-ekle fatma
 ```
 
 Demo `sepet_demo` veritabanındaysa ana veritabanına dokunmaz. Demo için terminalde `DATABASE_URL` değiştirdiysen yeni bir terminal aç (ya da `unset DATABASE_URL`) ve `.env` içindeki `GIDA_SERI_KODU` değerini geri al.
 
 ### 2. Fişlerini gir
 
-Birkaç fiş için panelde **Fiş ekle** yeter; fişi telefonla çekip okutmak için [Fişi fotoğraftan okut](#fişi-fotoğraftan-okut) bölümüne bak. Çok fiş için şablonu kullan:
+Birkaç fiş için panelde **Fiş ekle** yeter; fişi telefonla çekip okutmak için [Fişi fotoğraftan okut](#fişi-fotoğraftan-okut) bölümüne bak. Çok fiş için şablonu kullan. Doldurduğun dosyayı panelde **Geçmiş > CSV'den toplu yükle** ile de yükleyebilirsin: önce denetler, özeti gösterir, sen onaylayınca yükler.
 
 ```bash
 sepet sablon fislerim.csv              # ya da data/sablon/fis_sablonu.csv dosyasını kopyala
 # fislerim.csv'yi Excel ya da Google E-Tablolar'da doldur
-sepet fis-yukle --kuru fislerim.csv    # yazmadan denetler: özet ve olası hatalar
-sepet fis-yukle fislerim.csv
+sepet fis-yukle --kuru fislerim.csv --kullanici fatma   # yazmadan denetler
+sepet fis-yukle fislerim.csv --kullanici fatma
 ```
 
 Sütunların anlamı ve örnek satırlar: [data/sablon/OKUBENI.md](data/sablon/OKUBENI.md). Excel'de kaydederken "CSV UTF-8" seç; Google E-Tablolar'da Dosya > İndir > CSV. Noktalı virgül, `05.01.2026` gibi tarihler ve `79,90` gibi tutarlar da okunur.
@@ -139,7 +147,7 @@ Sütunların anlamı ve örnek satırlar: [data/sablon/OKUBENI.md](data/sablon/O
 
 ```bash
 sepet evds-cek --baslangic 2025-01
-sepet rapor
+sepet rapor --kullanici fatma
 ```
 
 İlk canlı EVDS çağrısı bu projede henüz denenmedi. Hata alırsan istek biçimi `backend/sepet/evds.py` içindeki `seri_url` fonksiyonunda.
@@ -169,12 +177,55 @@ cd backend && pip install -e ".[ocr]"     # RapidOCR, ONNX Runtime ve OpenCV; mo
 **Telefondan kullanmak için** bilgisayar ve telefon aynı Wi-Fi'da olmalı. Bilgisayarın yerel IP adresini bul (ör. `192.168.1.20`) ve:
 
 ```bash
-# backend/.env içine:  CORS_KAYNAKLARI=http://localhost:3000,http://192.168.1.20:3000
-uvicorn sepet.api:app --host 0.0.0.0
+uvicorn sepet.api:app                                  # API yalnız bu bilgisayardan erişilebilir kalır
 cd frontend && npm run build && npx next start -H 0.0.0.0
 ```
 
-Telefonda `http://192.168.1.20:3000/fis-oku` adresini aç. Panel, API'yi aynı adresin 8000 numaralı portunda arar. `next dev` başka cihazlardan gelen isteği engellediği için telefonda `next start` kullan. Bilgisayarın güvenlik duvarı 3000 ve 8000 portlarına izin vermeli.
+Telefonda `http://192.168.1.20:3000/fis-oku` adresini aç. Panel bütün istekleri kendi adresindeki `/api` yoluna gönderir, Next.js bunları bilgisayardaki API'ye iletir; bu yüzden telefonun 8000 portuna ulaşması ya da CORS ayarı gerekmez. API başka bir bilgisayardaysa panele `API_URL=http://adres:8000` ver. `next dev` başka cihazlardan gelen isteği engellediği için telefonda `next start` kullan. Bilgisayarın güvenlik duvarı 3000 portuna izin vermeli.
+
+Sunucuya ulaşılamazsa (markette, ev ağı dışındayken) çektiğin fotoğraf telefonda saklanır; eve dönünce Fiş okut sayfasındaki listeden okutursun. İstersen fişi o an elle de girebilirsin; o da telefonda bekler ve bağlantı gelince kendiliğinden kaydedilir.
+
+## Telefona uygulama olarak yükle
+
+Panel bir PWA'dır: ana ekrana eklenince kendi simgesiyle, tarayıcı çubuğu olmadan açılır. Daha önce açtığın sayfalar bağlantı yokken de açılır; pano son görüldüğü hâliyle görünür.
+
+- **Android (Chrome):** menü > Uygulamayı yükle (ya da Ana ekrana ekle).
+- **iPhone (Safari):** Paylaş > Ana Ekrana Ekle.
+
+Tarayıcılar yükleme ve çevrimdışı çalışma için **HTTPS** ister; tek istisna bilgisayarın kendisindeki `localhost`. Telefon `http://192.168.1.20:3000` gibi düz bir adresle bağlanırsa panel çalışır ama yüklenemez ve çevrimdışı çalışmaz. HTTPS için birkaç yol:
+
+- **Tailscale:** bilgisayara ve telefona kur, yönetim panelinde HTTPS sertifikalarını aç, bilgisayarda `tailscale serve --bg 3000` çalıştır. Panel `https://bilgisayarin-adi.<ag-adi>.ts.net` adresinden, yalnız senin cihazlarından açılır; ev dışındayken de çalışır.
+- **Kendi alan adın ve ters vekil** (Caddy gibi) kendiliğinden sertifika alır.
+- **Yalnız denemek için:** `npx next dev --experimental-https` kendi imzalı sertifika üretir; telefonda sertifika uyarısını geçmek gerekir.
+
+Service worker yalnız `next build` ile derlenmiş sürümde (`next start`) çalışır; `npm run dev` sırasında kapalıdır. Kişisel veriler service worker önbelleğine yazılmaz: çevrimdışı pano kopyası ve bekleyen fişler telefonun tarayıcı deposunda, giriş yapan kişiye göre ayrı tutulur. Çıkış yapınca pano kopyası silinir.
+
+Simgeleri değiştirmek için `frontend/scripts/ikon_uret.py` dosyasını düzenleyip `python scripts/ikon_uret.py` çalıştır (Pillow gerekir).
+
+## Hesaplar ve kişisel geçmiş
+
+Her fiş bir hesaba aittir; panel yalnız giriş yapanın fişlerini, endeksini ve panosunu gösterir. Ürün listesi ortak olabilir ama her hesabın endeksi, ağırlıkları ve önerilen ürünleri yalnız kendi fişlerinden gelir. Hesaplar bu bilgisayardaki veritabanında tutulur; e-posta istenmez, parolalar yalnız tuzlanmış özet (scrypt) olarak saklanır.
+
+```bash
+sepet kullanici-ekle fatma         # yeni hesap (parolayı sorar)
+sepet kullanicilar                 # hesaplar ve fiş sayıları
+sepet sahiplen fatma               # hesaplardan önce yüklenmiş, sahipsiz fişleri bu hesaba bağlar
+```
+
+Hesaplar eklenmeden önce yüklenmiş fişler kimseye ait değildir ve panelde görünmez. `sepet veritabani-kur` bunları sayar ve `sepet sahiplen` ile bağlamanı önerir. Hesap varken `fis-yukle` ve `rapor` için `--kullanici` gerekir.
+
+**Geçmiş** sayfası fişleri aylara göre listeler: dokununca satırlar ve birim fiyatlar açılır, yanlış girilen fiş silinir, **CSV indir** bütün fişlerini şablon biçiminde yedekler. İndirilen dosya aynen yeniden yüklenebilir.
+
+## Pano
+
+Pano, seçilen dönem (son 12 ay ya da tümü) için şunları gösterir:
+
+- **Özet:** dönem başından sonuna senin sepetin ve resmî gıda endeksi ne kadar değişti, aradaki fark.
+- **Fiyatlar zamanla:** iki endeks tek eksende, ilk ay = 100. Üzerine gelince ya da dokununca o ayın değerleri ve kapsaması görünür; altında ay ay tablo var.
+- **Aylık harcama:** fişlerdeki toplam tutar.
+- **Harcaman nereye gidiyor:** kategorilere göre harcama payı ve her kategorinin kendi fiyat değişimi. Kategori fişte ya da şablonda girilmediyse ürün adından tahmin edilir ve bu belirtilir; tahmin veritabanına yazılmaz.
+- **En çok değişen ürünler:** en az iki ayda alınmış ürünlerin ilk ve son alındığı aydaki birim fiyatı.
+- **Uyarılar:** az ürün, az fiş, az ay ya da düşük kapsama varsa sonucun neden henüz güvenilir olmayabileceği yazar.
 
 **Komut satırından** birkaç fotoğrafı birden okuyup şablon dosyasına ekleyebilirsin. Veritabanına yazmaz; dosyayı kontrol edip sonra yüklersin:
 
@@ -269,14 +320,17 @@ Her ek seri ürün ve fiyat sayısıyla gelir. Ürün sayısı 5'ten azsa, henü
 cd backend && pytest
 ```
 
-Hesap çekirdeği (`sepet/endeks.py`) el hesabıyla doğrulanmış testlerle korunuyor: Laspeyres bağı, medyan, eksik ay taşıma, kapsama, baz değiştirme, iki baz yıllı serinin zincirlenmesi. GitHub Actions her push'ta arka uç testlerini ve ön yüz derlemesini çalıştırır.
+Hesaplar (parola, giriş anahtarı, deneme sınırı, kişiye göre ayırma), geçmiş, CSV yükleme ve pano hesapları ayrı testlerle korunuyor. Hesap çekirdeği (`sepet/endeks.py`) el hesabıyla doğrulanmış testlerle korunuyor: Laspeyres bağı, medyan, eksik ay taşıma, kapsama, baz değiştirme, iki baz yıllı serinin zincirlenmesi. GitHub Actions her push'ta arka uç testlerini ve ön yüz derlemesini çalıştırır.
 
 ## Proje yapısı
 
 ```
 backend/sepet/endeks.py     hesap çekirdeği (saf Python)
 backend/sepet/servis.py     veritabanı ile çekirdek arası katman
-backend/sepet/api.py        FastAPI uçları: /fisler, /fis-oku, /fis-csv, /urunler, /endeks, /seriler
+backend/sepet/api.py        FastAPI uçları: /hesap, /fisler, /fis-yukle, /fis-oku, /fis-csv, /urunler, /endeks, /pano, /seriler
+backend/sepet/hesap.py      hesaplar, parola özeti ve giriş anahtarları
+backend/sepet/pano.py       pano hesapları: kategori kırılımı, ürün değişimleri, aylık harcama
+backend/sepet/kategoriler.py ürün adından kategori tahmini
 backend/sepet/cli.py        komut satırı: sepet ...
 backend/sepet/evds.py       TCMB EVDS istemcisi
 backend/sepet/fis_okuma/     fiş fotoğrafını hazırlama, OCR ve satır ayrıştırma
@@ -284,7 +338,9 @@ backend/olcum/              okuma doğruluğunu ölçen sentetik fiş üreticisi
 backend/sepet/toplayici/    ŞOK, İzmir hal ve Open Prices toplayıcıları, kibar HTTP istemcisi
 backend/sepet/demo.py       açık fiş veri setini fiş CSV biçimine çevirir
 backend/sepet/modeller.py   veri modeli
-frontend/                   Next.js panel
+frontend/                   Next.js panel (PWA)
+frontend/public/sw.js       service worker: çevrimdışı açılış
+frontend/lib/bekleyen.ts    bağlantı yokken bekleyen fişler ve fotoğraflar
 docs/                       tasarım ve veri erişimi notları
 data/sablon/                boş fiş şablonu ve doldurma kılavuzu
 data/ornek/                 uydurma örnek veri
