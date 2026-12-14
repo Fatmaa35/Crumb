@@ -1,0 +1,29 @@
+import type { MetadataRoute } from "next";
+
+// Telefona "uygulama olarak yükle" bilgisi. Next.js bunu /manifest.webmanifest adresinde sunar.
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: "Sepet Takip",
+    short_name: "Sepet",
+    description: "Kendi fişlerinden kişisel market sepeti enflasyonu",
+    lang: "tr",
+    dir: "ltr",
+    start_url: "/",
+    scope: "/",
+    display: "standalone",
+    orientation: "portrait",
+    background_color: "#f5f7fb",
+    theme_color: "#2563eb",
+    categories: ["finance", "shopping"],
+    icons: [
+      { src: "/ikon/ikon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/ikon/ikon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/ikon/ikon-maskeli-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+    shortcuts: [
+      { name: "Fiş okut", url: "/fis-oku", icons: [{ src: "/ikon/ikon-192.png", sizes: "192x192" }] },
+      { name: "Fiş ekle", url: "/fis-ekle", icons: [{ src: "/ikon/ikon-192.png", sizes: "192x192" }] },
+      { name: "Geçmiş", url: "/gecmis", icons: [{ src: "/ikon/ikon-192.png", sizes: "192x192" }] },
+    ],
+  };
+}
