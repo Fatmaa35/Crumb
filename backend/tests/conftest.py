@@ -22,5 +22,14 @@ def istemci_ve_oturum():
             yield s
 
     app.dependency_overrides[oturum] = test_oturumu
-    yield TestClient(app), Oturum
+    yield giris_yapmis_istemci("deneme"), Oturum
     app.dependency_overrides.clear()
+
+
+def giris_yapmis_istemci(ad: str, parola: str = "parola-123") -> TestClient:
+    """Hesap açar ve her isteğe anahtarı ekleyen bir istemci döner."""
+    c = TestClient(app)
+    yanit = c.post("/hesap/kayit", json={"ad": ad, "parola": parola})
+    assert yanit.status_code == 201, yanit.text
+    c.headers["Authorization"] = f"Bearer {yanit.json()['anahtar']}"
+    return c

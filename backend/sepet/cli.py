@@ -4,17 +4,19 @@
 """
 
 import argparse
+import getpass
 import sys
 
 import httpx
+from sqlalchemy import func, select
 from datetime import date
 from pathlib import Path
 
-from . import evds, iceaktar, servis
+from . import evds, hesap, iceaktar, servis
 from .toplayici import KAYNAKLAR, izmir_hal, open_prices, sok
 from .toplayici.nazik import NazikIstemci, RobotsIzinVermiyor, SiteDurdurdu
 from .ayarlar import ayarlar
-from .modeller import IzlenenUrun
+from .modeller import Fis, IzlenenUrun, Kullanici
 from .veritabani import OturumYap, tablolari_kur
 
 
@@ -26,6 +28,55 @@ def _ay(metin: str) -> tuple[int, int]:
 def veritabani_kur(_args) -> None:
     tablolari_kur()
     print("Tablolar hazır.")
+    with OturumYap() as s:
+        sahipsiz = s.scalar(select(func.count()).select_from(Fis).where(Fis.kullanici_id.is_(None)))
+    if sahipsiz:
+        print(f"{sahipsiz} fiş henüz kimseye ait değil; panelde görünmeleri için: sepet sahiplen <kullanici-adi>")
+
+
+def _kullanici_id(s, ad: str | None) -> int | None:
+    """--kullanici verildiyse o kişinin kimliği. Hesap varken verilmediyse hata: fişler
+    kimseye ait olmazsa panelde görünmez."""
+    if ad is None:
+        if s.scalar(select(func.count()).select_from(Kullanici)):
+            raise ValueError("Fişlerin kime ait olduğunu --kullanici <ad> ile belirt.")
+        return None
+    k = hesap.kullanici_bul(s, ad)
+    if k is None:
+        raise ValueError(f"'{ad}' adında hesap yok. Açmak için: sepet kullanici-ekle {ad}")
+    return k.id
+
+
+def kullanici_ekle(args) -> None:
+    parola = args.parola or getpass.getpass("Parola (en az 8 karakter): ")
+    if not args.parola and getpass.getpass("Parola (tekrar): ") != parola:
+        sys.exit("Parolalar aynı değil.")
+    with OturumYap.begin() as s:
+        k = hesap.kullanici_olustur(s, args.ad, parola)
+        ad = k.ad
+    print(f"'{ad}' hesabı açıldı. Panelde bu ad ve parolayla giriş yap.")
+
+
+def kullanicilar(_args) -> None:
+    with OturumYap() as s:
+        satirlar = s.execute(
+            select(Kullanici.ad, func.count(Fis.id)).outerjoin(Fis, Fis.kullanici_id == Kullanici.id)
+            .group_by(Kullanici.ad).order_by(Kullanici.ad)
+        ).all()
+        sahipsiz = s.scalar(select(func.count()).select_from(Fis).where(Fis.kullanici_id.is_(None)))
+    for ad, n in satirlar:
+        print(f"{ad:24} {n} fiş")
+    if not satirlar:
+        print("Henüz hesap yok. Açmak için: sepet kullanici-ekle <ad>")
+    if sahipsiz:
+        print(f"{'(sahipsiz)':24} {sahipsiz} fiş  -> sepet sahiplen <ad>")
+
+
+def sahiplen(args) -> None:
+    with OturumYap.begin() as s:
+        kid = _kullanici_id(s, args.ad)
+        n = servis.sahipsizleri_ata(s, kid)
+    print(f"{n} fiş '{hesap.ad_duzelt(args.ad)}' hesabına bağlandı." if n else "Sahipsiz fiş yok.")
 
 
 def fis_yukle(args) -> None:
@@ -40,11 +91,12 @@ def fis_yukle(args) -> None:
         return
     yuklenen, atlanan = 0, 0
     with OturumYap.begin() as s:  # hepsi ya yüklenir ya hiçbiri
+        kid = _kullanici_id(s, args.kullanici)
         for (tarih, zincir, sube), satirlar in sorted(fisler.items()):
-            if not args.tekrar and servis.ayni_fis_var_mi(s, tarih, zincir or None, sube, satirlar):
+            if not args.tekrar and servis.ayni_fis_var_mi(s, tarih, zincir or None, sube, satirlar, kid):
                 atlanan += 1
                 continue
-            servis.fis_ekle(s, tarih, zincir or None, sube, satirlar, kaynak="csv")
+            servis.fis_ekle(s, tarih, zincir or None, sube, satirlar, kaynak="csv", kullanici_id=kid)
             yuklenen += 1
     print(f"{yuklenen} fiş yüklendi.")
     if atlanan:
@@ -115,7 +167,10 @@ def evds_cek(args) -> None:
 
 def rapor(args) -> None:
     with OturumYap() as s:
-        satirlar = servis.karsilastirma(s, args.seri or ayarlar.gida_seri_kodu, ayarlar.en_cok_tasima_ay)
+        kid = _kullanici_id(s, args.kullanici) if args.kullanici else None
+        satirlar = servis.karsilastirma(s, args.seri or ayarlar.gida_seri_kodu, ayarlar.en_cok_tasima_ay, kullanici_id=kid)
+    if not args.kullanici:
+        print("Bütün fişlerle hesaplandı; tek kişi için --kullanici <ad>.")
     if not satirlar:
         print("Henüz fiş yok.")
         return
@@ -312,8 +367,20 @@ def main(argv: list[str] | None = None) -> None:
 
     alt.add_parser("veritabani-kur", help="Tabloları oluşturur").set_defaults(f=veritabani_kur)
 
+    k = alt.add_parser("kullanici-ekle", help="Panel için hesap açar (parolayı sorar)")
+    k.add_argument("ad")
+    k.add_argument("--parola", help=argparse.SUPPRESS)  # testler ve betikler için; elle kullanma
+    k.set_defaults(f=kullanici_ekle)
+
+    alt.add_parser("kullanicilar", help="Hesapları ve fiş sayılarını listeler").set_defaults(f=kullanicilar)
+
+    k = alt.add_parser("sahiplen", help="Hesaplardan önce yüklenmiş fişleri bir hesaba bağlar")
+    k.add_argument("ad")
+    k.set_defaults(f=sahiplen)
+
     k = alt.add_parser("fis-yukle", help="Fiş satırlarını CSV'den yükler")
     k.add_argument("dosya")
+    k.add_argument("--kullanici", help="Fişlerin sahibi (hesap varsa zorunlu)")
     k.add_argument("--kuru", action="store_true", help="Dosyayı denetler ve özetler, veritabanına yazmaz")
     k.add_argument("--tekrar", action="store_true", help="Kayıtlı fişin aynısı olsa da yükle")
     k.set_defaults(f=fis_yukle)
@@ -347,6 +414,7 @@ def main(argv: list[str] | None = None) -> None:
 
     k = alt.add_parser("rapor", help="Kişisel ve resmî endeksi yan yana yazdırır")
     k.add_argument("--seri", help="Resmî seri kodu; verilmezse GIDA_SERI_KODU")
+    k.add_argument("--kullanici", help="Yalnız bu kişinin fişleri (verilmezse hepsi)")
     k.set_defaults(f=rapor)
 
     k = alt.add_parser("izle-ekle", help="Dış kaynakta izlenecek ürün ekler (ŞOK ürün sayfası ya da hal ürün adı)")

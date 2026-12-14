@@ -22,6 +22,9 @@ class Ayarlar(BaseSettings):
     cors_kaynaklari: str = "http://localhost:3000"
     # Fiş fotoğrafı okuma: rapidocr (varsayılan) ya da tesseract. İkisi de bilgisayarda yerel çalışır.
     ocr_motoru: str = "rapidocr"
+    # Panelden yeni hesap açılabilsin mi. Ev halkının hesapları açıldıktan sonra false yap;
+    # o zaman yeni hesap yalnız komut satırından açılır: sepet kullanici-ekle <ad>
+    kayit_acik: bool = True
 
 
 ayarlar = Ayarlar()

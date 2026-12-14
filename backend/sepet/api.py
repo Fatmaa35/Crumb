@@ -1,19 +1,21 @@
+import time
+from collections import defaultdict, deque
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import iceaktar, servis
+from . import hesap, iceaktar, servis
 from .ayarlar import ayarlar
-from .modeller import ResmiSeri, Urun
+from .modeller import Fis, Kullanici, ResmiSeri
 from .veritabani import oturum
 
-app = FastAPI(title="Sepet Takip", version="0.2.0")
+app = FastAPI(title="Sepet Takip", version="0.3.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[k.strip() for k in ayarlar.cors_kaynaklari.split(",") if k.strip()],
@@ -22,6 +24,105 @@ app.add_middleware(
 )
 
 EN_BUYUK_FOTOGRAF = 15 * 1024 * 1024
+EN_BUYUK_CSV = 5 * 1024 * 1024
+
+
+# --- Hesap ----------------------------------------------------------------
+
+def _anahtar(authorization: str | None) -> str | None:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip() or None
+    return None
+
+
+def giris_yapan(
+    authorization: Annotated[str | None, Header()] = None, s: Session = Depends(oturum)
+) -> Kullanici:
+    """Her kişisel uçta kullanılır: `Authorization: Bearer <anahtar>` yoksa ya da geçersizse 401."""
+    anahtar = _anahtar(authorization)
+    k = hesap.anahtar_dogrula(s, anahtar) if anahtar else None
+    if k is None:
+        raise HTTPException(401, "Giriş gerekli.", headers={"WWW-Authenticate": "Bearer"})
+    return k
+
+
+Kisi = Annotated[Kullanici, Depends(giris_yapan)]
+
+# Parola denemesi sınırı: aynı kullanıcı adıyla 15 dakikada 5 yanlış denemeden sonra bekletilir.
+# Bellekte tutulur; sunucu yeniden başlayınca sıfırlanır. Ev ağında çalışan bir uygulama için yeterli.
+DENEME_SINIRI, DENEME_PENCERESI_SN = 5, 15 * 60
+_yanlis_denemeler: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _deneme_kontrol(ad: str) -> None:
+    simdi = time.monotonic()
+    q = _yanlis_denemeler[hesap.ad_duzelt(ad)]
+    while q and simdi - q[0] > DENEME_PENCERESI_SN:
+        q.popleft()
+    if len(q) >= DENEME_SINIRI:
+        raise HTTPException(429, "Çok fazla yanlış deneme. 15 dakika sonra yeniden dene.")
+
+
+class HesapIstek(BaseModel):
+    ad: str = Field(min_length=1, max_length=60)
+    parola: str = Field(min_length=1, max_length=200)
+
+
+class ParolaIstek(BaseModel):
+    eski: str = Field(max_length=200)
+    yeni: str = Field(max_length=200)
+
+
+@app.post("/hesap/kayit", status_code=201)
+def kayit(istek: HesapIstek, s: Session = Depends(oturum)) -> dict:
+    if not ayarlar.kayit_acik:
+        raise HTTPException(403, "Yeni hesap açma kapalı. Hesabı bilgisayarda açtır: sepet kullanici-ekle <ad>")
+    try:
+        hesap.kullanici_olustur(s, istek.ad, istek.parola)
+        k, anahtar = hesap.giris(s, istek.ad, istek.parola)
+    except hesap.HesapHatasi as e:
+        s.rollback()
+        raise HTTPException(422, str(e)) from e
+    s.commit()
+    return {"ad": k.ad, "anahtar": anahtar}
+
+
+@app.post("/hesap/giris")
+def giris(istek: HesapIstek, s: Session = Depends(oturum)) -> dict:
+    _deneme_kontrol(istek.ad)
+    try:
+        k, anahtar = hesap.giris(s, istek.ad, istek.parola)
+    except hesap.HesapHatasi as e:
+        _yanlis_denemeler[hesap.ad_duzelt(istek.ad)].append(time.monotonic())
+        raise HTTPException(401, str(e)) from e
+    _yanlis_denemeler.pop(k.ad, None)
+    s.commit()
+    return {"ad": k.ad, "anahtar": anahtar}
+
+
+@app.post("/hesap/cikis", status_code=204)
+def cikis(authorization: Annotated[str | None, Header()] = None, s: Session = Depends(oturum)) -> Response:
+    anahtar = _anahtar(authorization)
+    if anahtar:
+        hesap.cikis(s, anahtar)
+        s.commit()
+    return Response(status_code=204)
+
+
+@app.get("/hesap/ben")
+def ben(kisi: Kisi, s: Session = Depends(oturum)) -> dict:
+    fis_sayisi = s.scalar(select(func.count()).select_from(Fis).where(Fis.kullanici_id == kisi.id))
+    return {"ad": kisi.ad, "olusturma": kisi.olusturma.isoformat() if kisi.olusturma else None, "fis_sayisi": fis_sayisi}
+
+
+@app.post("/hesap/parola", status_code=204)
+def parola(istek: ParolaIstek, kisi: Kisi, s: Session = Depends(oturum)) -> Response:
+    try:
+        hesap.parola_degistir(s, kisi, istek.eski, istek.yeni)
+    except hesap.HesapHatasi as e:
+        raise HTTPException(422, str(e)) from e
+    s.commit()
+    return Response(status_code=204)
 
 
 class SatirIstek(BaseModel):
@@ -52,17 +153,18 @@ def saglik() -> dict:
 
 
 @app.get("/urunler")
-def urunler(s: Session = Depends(oturum)) -> list[dict]:
-    return [{"id": u.id, "ad": u.ad, "birim": u.birim, "kategori": u.kategori} for u in s.scalars(select(Urun).order_by(Urun.ad))]
+def urunler(kisi: Kisi, s: Session = Depends(oturum)) -> list[dict]:
+    """Kişinin daha önce aldığı ürünler (giriş formunda öneri için)."""
+    return [{"id": u.id, "ad": u.ad, "birim": u.birim, "kategori": u.kategori} for u in servis.urunler(s, kisi.id)]
 
 
 @app.post("/fisler", status_code=201)
-def fis_ekle(istek: FisIstek, s: Session = Depends(oturum)) -> dict:
+def fis_ekle(istek: FisIstek, kisi: Kisi, s: Session = Depends(oturum)) -> dict:
     satirlar = istek.girdiler()
-    if not istek.tekrar and servis.ayni_fis_var_mi(s, istek.tarih, istek.zincir, istek.sube, satirlar):
+    if not istek.tekrar and servis.ayni_fis_var_mi(s, istek.tarih, istek.zincir, istek.sube, satirlar, kisi.id):
         raise HTTPException(409, "Bu fiş zaten kayıtlı (aynı gün, mağaza, ürün ve tutar). Gerçekten iki kez aldıysan yine de kaydet.")
     try:
-        fis = servis.fis_ekle(s, istek.tarih, istek.zincir, istek.sube, satirlar, kaynak=istek.kaynak)
+        fis = servis.fis_ekle(s, istek.tarih, istek.zincir, istek.sube, satirlar, kaynak=istek.kaynak, kullanici_id=kisi.id)
     except ValueError as e:
         s.rollback()
         raise HTTPException(422, str(e)) from e
@@ -70,8 +172,89 @@ def fis_ekle(istek: FisIstek, s: Session = Depends(oturum)) -> dict:
     return {"id": fis.id, "satir_sayisi": len(fis.satirlar)}
 
 
+@app.get("/fisler")
+def fis_gecmisi(
+    kisi: Kisi,
+    ay: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None,
+    sinir: Annotated[int, Query(ge=1, le=200)] = 50,
+    atla: Annotated[int, Query(ge=0)] = 0,
+    s: Session = Depends(oturum),
+) -> dict:
+    """Kişinin girdiği fişler, en yeni alışveriş önce; satırlarıyla birlikte."""
+    return servis.fis_gecmisi(s, kisi.id, ay, sinir, atla)
+
+
+@app.delete("/fisler/{fis_id}", status_code=204)
+def fis_sil(fis_id: int, kisi: Kisi, s: Session = Depends(oturum)) -> Response:
+    # Başkasının fişi de "bulunamadı" döner; fişin var olup olmadığı belli edilmez.
+    if not servis.fis_sil(s, kisi.id, fis_id):
+        raise HTTPException(404, "Fiş bulunamadı.")
+    s.commit()
+    return Response(status_code=204)
+
+
+@app.get("/fisler/disa-aktar")
+def disa_aktar(kisi: Kisi, s: Session = Depends(oturum)) -> Response:
+    """Kişinin bütün fişleri tek CSV'de (şablon biçimi): yedek almak ya da Excel'de incelemek için."""
+    metin = servis.kisinin_csv_metni(s, kisi.id)
+    return Response(
+        ("\ufeff" + metin).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="sepet_{kisi.ad}_{date.today():%Y-%m-%d}.csv"'},
+    )
+
+
+@app.post("/fis-yukle")
+def fis_yukle(
+    kisi: Kisi,
+    dosya: UploadFile = File(...),
+    kuru: Annotated[bool, Form()] = False,
+    tekrar: Annotated[bool, Form()] = False,
+    s: Session = Depends(oturum),
+) -> dict:
+    """Şablon CSV'sini yükler. `kuru` ise yalnız denetler ve özetler, hiçbir şey yazmaz.
+    Komut satırındaki `sepet fis-yukle` ile aynı kurallar: hepsi ya yüklenir ya hiçbiri."""
+    ham = dosya.file.read(EN_BUYUK_CSV + 1)
+    if len(ham) > EN_BUYUK_CSV:
+        raise HTTPException(413, "Dosya 5 MB'tan büyük.")
+    try:
+        fisler = iceaktar.fis_csv_metinden(iceaktar.metni_coz(ham), dosya.filename or "dosya")
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    tarihler = [t for t, _, _ in fisler]
+    ozet = {
+        "fis_sayisi": len(fisler),
+        "satir_sayisi": sum(len(v) for v in fisler.values()),
+        "urun_sayisi": len({x.urun for v in fisler.values() for x in v}),
+        "ilk_tarih": min(tarihler).isoformat(),
+        "son_tarih": max(tarihler).isoformat(),
+        "uyarilar": iceaktar.fis_denetle(fisler),
+        "kuru": kuru,
+        "yuklenen": 0,
+        "atlanan": 0,
+    }
+    for (tarih, zincir, sube), satirlar in sorted(fisler.items()):
+        if not tekrar and servis.ayni_fis_var_mi(s, tarih, zincir or None, sube, satirlar, kisi.id):
+            ozet["atlanan"] += 1
+            continue
+        if kuru:
+            ozet["yuklenen"] += 1
+            continue
+        try:
+            servis.fis_ekle(s, tarih, zincir or None, sube, satirlar, kaynak="csv", kullanici_id=kisi.id)
+        except ValueError as e:
+            s.rollback()
+            raise HTTPException(422, f"{tarih} tarihli fiş: {e}. Hiçbir fiş yüklenmedi.") from e
+        ozet["yuklenen"] += 1
+    if kuru:
+        s.rollback()
+    else:
+        s.commit()
+    return ozet
+
+
 @app.post("/fis-oku")
-def fis_oku(foto: UploadFile = File(...), s: Session = Depends(oturum)) -> dict:
+def fis_oku(kisi: Kisi, foto: UploadFile = File(...), s: Session = Depends(oturum)) -> dict:
     """Fiş fotoğrafını okur ve satırları ONAY İÇİN döndürür; hiçbir şey kaydetmez.
     Fotoğraf bu bilgisayarda bellekte işlenir, diske yazılmaz ve başka bir yere gönderilmez."""
     veri = foto.file.read(EN_BUYUK_FOTOGRAF + 1)
@@ -90,7 +273,7 @@ def fis_oku(foto: UploadFile = File(...), s: Session = Depends(oturum)) -> dict:
     fis = sonuc.fis
     satirlar = []
     for sat in fis.satirlar:
-        kayitli = servis.urun_eslestir(s, sat.urun, sat.birim)
+        kayitli = servis.urun_eslestir(s, sat.urun, sat.birim, kullanici_id=kisi.id)
         satirlar.append({
             "urun": kayitli or sat.urun,
             "okunan_ad": sat.urun,
@@ -120,7 +303,7 @@ def fis_oku(foto: UploadFile = File(...), s: Session = Depends(oturum)) -> dict:
 
 
 @app.post("/fis-csv")
-def fis_csv(istek: FisIstek) -> Response:
+def fis_csv(istek: FisIstek, kisi: Kisi) -> Response:
     """Onaylanan fişi şablon biçiminde CSV olarak döndürür (Excel ve `sepet fis-yukle` okur)."""
     metin = iceaktar.fis_csv_metni(istek.tarih, istek.zincir, istek.sube, istek.girdiler())
     ad = f"fis_{istek.tarih:%Y-%m-%d}.csv"
@@ -132,7 +315,7 @@ def fis_csv(istek: FisIstek) -> Response:
 
 
 @app.get("/endeks")
-def endeks(seri: str | None = None, s: Session = Depends(oturum)) -> dict:
+def endeks(kisi: Kisi, seri: str | None = None, s: Session = Depends(oturum)) -> dict:
     """Kişisel endeks ve resmî gıda endeksi, ikisi de ilk ay = 100."""
     kod = seri or ayarlar.gida_seri_kodu
     kayit = s.get(ResmiSeri, kod) if kod else None
@@ -140,12 +323,12 @@ def endeks(seri: str | None = None, s: Session = Depends(oturum)) -> dict:
         "resmi_seri": kod,
         "resmi_ad": kayit.ad if kayit else None,
         "resmi_kaynak": kayit.kaynak if kayit else None,
-        "aylar": servis.karsilastirma(s, kod, ayarlar.en_cok_tasima_ay),
+        "aylar": servis.karsilastirma(s, kod, ayarlar.en_cok_tasima_ay, kullanici_id=kisi.id),
     }
 
 
 @app.get("/seriler")
-def seriler(s: Session = Depends(oturum)) -> list[dict]:
+def seriler(kisi: Kisi, s: Session = Depends(oturum)) -> list[dict]:
     """Raf ve hal fiyatı serileri. Kişisel endeksten ayrıdır; her biri kaynağı,
-    ağırlık yöntemi ve kapsamıyla gelir. Mümkünse kişisel serinin ilk ayı = 100."""
-    return servis.dis_seriler(s, ayarlar.en_cok_tasima_ay)
+    ağırlık yöntemi ve kapsamıyla gelir. Mümkünse kişinin serisinin ilk ayı = 100."""
+    return servis.dis_seriler(s, ayarlar.en_cok_tasima_ay, kullanici_id=kisi.id)

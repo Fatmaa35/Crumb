@@ -1,15 +1,19 @@
 """Veritabanı ile hesap çekirdeği (endeks.py) arasındaki ince katman.
-API ve komut satırı aynı fonksiyonları kullanır."""
+API ve komut satırı aynı fonksiyonları kullanır.
+
+`kullanici_id` alan fonksiyonlarda bir sayı verilirse yalnız o kişinin fişleri kullanılır.
+None yalnız komut satırı içindir ve bütün fişler demektir; API her zaman giriş yapan kişinin
+kimliğini verir."""
 
 import difflib
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session, selectinload
 
-from . import endeks
+from . import endeks, kategoriler
 from .endeks import Ay, Gozlem
 from .modeller import FiyatGozlemi, Fis, FisSatiri, IzlenenUrun, Magaza, ResmiGozlem, ResmiSeri, Urun
 from .toplayici import KAYNAKLAR
@@ -43,13 +47,29 @@ def _katla(ad: str) -> str:
     return " ".join(ad.replace(".", " ").split())
 
 
-def urun_eslestir(s: Session, ad: str, birim: str | None = None, esik: float = 0.85) -> str | None:
+def _urun_sorgusu(kullanici_id: int | None):
+    """Ürünler; kullanıcı verilirse yalnız onun fişlerinde geçenler."""
+    q = select(Urun)
+    if kullanici_id is not None:
+        alinan = select(FisSatiri.urun_id).join(Fis).where(Fis.kullanici_id == kullanici_id)
+        q = q.where(Urun.id.in_(alinan))
+    return q
+
+
+def urunler(s: Session, kullanici_id: int | None = None) -> list[Urun]:
+    return list(s.scalars(_urun_sorgusu(kullanici_id).order_by(Urun.ad)))
+
+
+def urun_eslestir(
+    s: Session, ad: str, birim: str | None = None, esik: float = 0.85, kullanici_id: int | None = None
+) -> str | None:
     """Fişten okunan ada en çok benzeyen kayıtlı ürünün adı. Endeks ürünleri adından tanıdığı için
     'SÜT TAM YAĞLI 1 L' her fişte aynı ada bağlanmalı. Büyük/küçük harf ve Türkçe harf farkı
-    (İ/I, Ğ/G) yok sayılır. Yeterince benzeyen yoksa None."""
+    (İ/I, Ğ/G) yok sayılır. Kullanıcı verilirse yalnız onun daha önce aldığı ürünlere bakılır.
+    Yeterince benzeyen yoksa None."""
     hedef = _katla(ad)
     en_iyi, en_iyi_oran = None, esik
-    for urun in s.scalars(select(Urun)):
+    for urun in s.scalars(_urun_sorgusu(kullanici_id)):
         if birim and urun.birim != birim:
             continue
         oran = difflib.SequenceMatcher(None, hedef, _katla(urun.ad)).ratio()
@@ -68,12 +88,18 @@ def magaza_bul_ya_da_yap(s: Session, zincir: str, sube: str = "") -> Magaza:
 
 
 def fis_ekle(
-    s: Session, tarih: date, zincir: str | None, sube: str, satirlar: list[SatirGirdi], kaynak: str = "manuel"
+    s: Session,
+    tarih: date,
+    zincir: str | None,
+    sube: str,
+    satirlar: list[SatirGirdi],
+    kaynak: str = "manuel",
+    kullanici_id: int | None = None,
 ) -> Fis:
     if not satirlar:
         raise ValueError("fişte en az bir satır olmalı")
     magaza = magaza_bul_ya_da_yap(s, zincir, sube) if zincir else None
-    fis = Fis(tarih=tarih, magaza=magaza, kaynak=kaynak)
+    fis = Fis(tarih=tarih, magaza=magaza, kaynak=kaynak, kullanici_id=kullanici_id)
     for sat in satirlar:
         urun = urun_bul_ya_da_yap(s, sat.urun, sat.birim, sat.kategori)
         fis.satirlar.append(FisSatiri(urun=urun, adet=sat.adet, paket_miktari=sat.paket_miktari, tutar=sat.tutar))
@@ -82,13 +108,22 @@ def fis_ekle(
     return fis
 
 
-def ayni_fis_var_mi(s: Session, tarih: date, zincir: str | None, sube: str, satirlar: list[SatirGirdi]) -> bool:
-    """Aynı gün, aynı mağazada, aynı ürün ve tutarlarla bir fiş zaten kayıtlıysa True.
-    Aynı CSV'yi iki kez yüklemek harcama ağırlıklarını ikiye katlardı; bunu önlemek için."""
+def ayni_fis_var_mi(
+    s: Session,
+    tarih: date,
+    zincir: str | None,
+    sube: str,
+    satirlar: list[SatirGirdi],
+    kullanici_id: int | None = None,
+) -> bool:
+    """Aynı kişinin aynı gün, aynı mağazada, aynı ürün ve tutarlarla bir fişi zaten kayıtlıysa True.
+    Aynı CSV'yi iki kez yüklemek harcama ağırlıklarını ikiye katlardı; bunu önlemek için.
+    Başka birinin aynı fişi bu kişinin kaydını engellemez."""
     magaza = s.scalar(select(Magaza).where(Magaza.zincir == zincir, Magaza.sube == sube)) if zincir else None
     if zincir and magaza is None:
         return False
     q = select(Fis).where(Fis.tarih == tarih)
+    q = q.where(Fis.kullanici_id.is_(None) if kullanici_id is None else Fis.kullanici_id == kullanici_id)
     q = q.where(Fis.magaza_id == magaza.id) if magaza else q.where(Fis.magaza_id.is_(None))
     aranan = sorted((x.urun, round(float(x.tutar), 2)) for x in satirlar)
     for fis in s.scalars(q):
@@ -97,10 +132,11 @@ def ayni_fis_var_mi(s: Session, tarih: date, zincir: str | None, sube: str, sati
     return False
 
 
-def gozlemleri_yukle(s: Session) -> list[Gozlem]:
-    rows = s.execute(
-        select(FisSatiri.urun_id, Fis.tarih, FisSatiri.tutar, FisSatiri.adet, FisSatiri.paket_miktari).join(Fis)
-    )
+def gozlemleri_yukle(s: Session, kullanici_id: int | None = None) -> list[Gozlem]:
+    q = select(FisSatiri.urun_id, Fis.tarih, FisSatiri.tutar, FisSatiri.adet, FisSatiri.paket_miktari).join(Fis)
+    if kullanici_id is not None:
+        q = q.where(Fis.kullanici_id == kullanici_id)
+    rows = s.execute(q)
     return [
         Gozlem(u, t, endeks.birim_fiyat(float(tutar), float(adet), float(paket)), float(tutar))
         for u, t, tutar, adet, paket in rows
@@ -125,9 +161,18 @@ def _yuvarla(x: float | None) -> float | None:
     return None if x is None else round(x, 2)
 
 
-def karsilastirma(s: Session, seri_kod: str | None, en_cok_tasima: int = 3) -> list[dict]:
-    """Kişisel endeks ve (varsa) resmî seri, ikisi de kişisel serinin ilk ayı = 100."""
-    kisisel = endeks.kisisel_endeks(gozlemleri_yukle(s), en_cok_tasima=en_cok_tasima)
+def karsilastirma(
+    s: Session,
+    seri_kod: str | None,
+    en_cok_tasima: int = 3,
+    kullanici_id: int | None = None,
+    gozlemler: list[Gozlem] | None = None,
+) -> list[dict]:
+    """Kişisel endeks ve (varsa) resmî seri, ikisi de kişisel serinin ilk ayı = 100.
+    `gozlemler` verilirse (ör. yalnız son bir yıl) veritabanından yeniden okunmaz."""
+    if gozlemler is None:
+        gozlemler = gozlemleri_yukle(s, kullanici_id)
+    kisisel = endeks.kisisel_endeks(gozlemler, en_cok_tasima=en_cok_tasima)
     resmi: dict[Ay, float] = {}
     if seri_kod and kisisel:
         ham = resmi_seri_oku(s, seri_kod)
@@ -254,9 +299,9 @@ def dis_seri(s: Session, kaynak: str, baz: Ay | None = None, en_cok_tasima: int 
     }
 
 
-def dis_seriler(s: Session, en_cok_tasima: int = 3) -> list[dict]:
+def dis_seriler(s: Session, en_cok_tasima: int = 3, kullanici_id: int | None = None) -> list[dict]:
     """Veri olan her dış kaynağın serisi; kişisel serinin ilk ayına bazlanır (mümkünse)."""
-    kisisel = endeks.kisisel_endeks(gozlemleri_yukle(s), en_cok_tasima=en_cok_tasima)
+    kisisel = endeks.kisisel_endeks(gozlemleri_yukle(s, kullanici_id), en_cok_tasima=en_cok_tasima)
     baz = kisisel[0].ay if kisisel else None
     sonuc = []
     for kaynak in KAYNAKLAR:
@@ -264,3 +309,95 @@ def dis_seriler(s: Session, en_cok_tasima: int = 3) -> list[dict]:
         if seri["gozlem_sayisi"]:
             sonuc.append(seri)
     return sonuc
+
+
+# --- Kişisel geçmiş -----------------------------------------------
+
+
+def _fis_ozeti(fis: Fis, satirlarla: bool = False) -> dict:
+    toplam = sum(float(x.tutar) for x in fis.satirlar)
+    d = {
+        "id": fis.id,
+        "tarih": fis.tarih.isoformat(),
+        "zincir": fis.magaza.zincir if fis.magaza else None,
+        "sube": fis.magaza.sube if fis.magaza else "",
+        "kaynak": fis.kaynak,
+        "eklenme": fis.eklenme.isoformat() if fis.eklenme else None,
+        "satir_sayisi": len(fis.satirlar),
+        "toplam": round(toplam, 2),
+    }
+    if satirlarla:
+        d["satirlar"] = [
+            {
+                "urun": x.urun.ad,
+                "birim": x.urun.birim,
+                "kategori": kategoriler.kategori(x.urun.kategori, x.urun.ad)[0],
+                "adet": float(x.adet),
+                "paket_miktari": float(x.paket_miktari),
+                "tutar": float(x.tutar),
+                "birim_fiyat": round(endeks.birim_fiyat(float(x.tutar), float(x.adet), float(x.paket_miktari)), 2),
+            }
+            for x in fis.satirlar
+        ]
+    return d
+
+
+def fis_gecmisi(s: Session, kullanici_id: int, ay: str | None = None, sinir: int = 50, atla: int = 0) -> dict:
+    """Kişinin fişleri, en yeni alışveriş önce. `ay` 'YYYY-MM' ise yalnız o ay."""
+    q = select(Fis).where(Fis.kullanici_id == kullanici_id)
+    if ay:
+        yil, a = (int(x) for x in ay.split("-"))
+        bas = date(yil, a, 1)
+        son = date(yil + 1, 1, 1) if a == 12 else date(yil, a + 1, 1)
+        q = q.where(Fis.tarih >= bas, Fis.tarih < son)
+    toplam = s.scalar(select(func.count()).select_from(q.subquery()))
+    fisler = s.scalars(
+        q.options(selectinload(Fis.satirlar).selectinload(FisSatiri.urun), selectinload(Fis.magaza))
+        .order_by(Fis.tarih.desc(), Fis.id.desc())
+        .limit(sinir)
+        .offset(atla)
+    )
+    return {"toplam": toplam, "fisler": [_fis_ozeti(f, satirlarla=True) for f in fisler]}
+
+
+def kisinin_fisi(s: Session, kullanici_id: int, fis_id: int) -> Fis | None:
+    fis = s.get(Fis, fis_id)
+    return fis if fis is not None and fis.kullanici_id == kullanici_id else None
+
+
+def fis_sil(s: Session, kullanici_id: int, fis_id: int) -> bool:
+    """Yalnız kişinin kendi fişini siler. Başkasınınkine dokunmaz (False döner)."""
+    fis = kisinin_fisi(s, kullanici_id, fis_id)
+    if fis is None:
+        return False
+    s.delete(fis)
+    s.flush()
+    return True
+
+
+def kisinin_csv_metni(s: Session, kullanici_id: int) -> str:
+    """Kişinin bütün fişleri, şablon biçiminde (Excel ve `sepet fis-yukle` okur)."""
+    from . import iceaktar  # iceaktar servis'i içe aktarır; döngü olmasın diye burada
+
+    satirlar = [";".join(iceaktar.FIS_SUTUNLARI)]
+    fisler = s.scalars(
+        select(Fis)
+        .where(Fis.kullanici_id == kullanici_id)
+        .options(selectinload(Fis.satirlar).selectinload(FisSatiri.urun), selectinload(Fis.magaza))
+        .order_by(Fis.tarih, Fis.id)
+    )
+    for f in fisler:
+        girdiler = [
+            SatirGirdi(x.urun.ad, x.urun.birim, float(x.adet), float(x.paket_miktari), float(x.tutar), x.urun.kategori)
+            for x in f.satirlar
+        ]
+        satirlar += iceaktar.fis_csv_satirlari(
+            f.tarih, f.magaza.zincir if f.magaza else None, f.magaza.sube if f.magaza else "", girdiler
+        )
+    return "\n".join(satirlar) + "\n"
+
+
+def sahipsizleri_ata(s: Session, kullanici_id: int) -> int:
+    """Hesaplardan önce yüklenmiş (sahibi olmayan) fişleri kişiye bağlar. Kaç fiş atandığını döner."""
+    sonuc = s.execute(update(Fis).where(Fis.kullanici_id.is_(None)).values(kullanici_id=kullanici_id))
+    return sonuc.rowcount or 0

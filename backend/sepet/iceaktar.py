@@ -59,7 +59,11 @@ def sutun_adi(ad: str) -> str:
 
 
 def _metni_oku(yol: Path) -> str:
-    ham = yol.read_bytes()
+    return metni_coz(yol.read_bytes())
+
+
+def metni_coz(ham: bytes) -> str:
+    """UTF-8 (BOM'lu ya da BOM'suz) ya da Windows Türkçe kodlamasını çözer."""
     try:
         return ham.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -77,8 +81,13 @@ def _okuyucu(metin: str) -> csv.DictReader:
 def fis_csv_oku(yol: Path) -> dict[tuple[date, str, str], list[SatirGirdi]]:
     """Her satır bir fiş satırıdır. Aynı (tarih, zincir, şube) satırları tek fiş olur.
     Tamamen boş satırlar atlanır (Excel dosya sonuna boş satır bırakabilir)."""
+    return fis_csv_metinden(_metni_oku(yol), yol.name)
+
+
+def fis_csv_metinden(metin: str, ad: str = "dosya") -> dict[tuple[date, str, str], list[SatirGirdi]]:
+    """fis_csv_oku'nun metin alan hali; panelden yüklenen dosya için."""
     fisler: dict[tuple[date, str, str], list[SatirGirdi]] = defaultdict(list)
-    okuyucu = _okuyucu(_metni_oku(yol))
+    okuyucu = _okuyucu(metin)
     eksik = set(FIS_SUTUNLARI) - set(okuyucu.fieldnames or [])
     if eksik:
         raise ValueError(f"CSV'de eksik sütunlar: {sorted(eksik)}. Şablon: data/sablon/fis_sablonu.csv")
@@ -104,9 +113,9 @@ def fis_csv_oku(yol: Path) -> dict[tuple[date, str, str], list[SatirGirdi]]:
             anahtar = (_tarih(r["tarih"]), r["zincir"].strip(), r["sube"].strip())
             fisler[anahtar].append(satir)
         except (ValueError, KeyError) as e:
-            raise ValueError(f"{yol.name} satır {no}: {e}") from e
+            raise ValueError(f"{ad} satır {no}: {e}") from e
     if not fisler:
-        raise ValueError(f"{yol.name} içinde fiş satırı yok")
+        raise ValueError(f"{ad} içinde fiş satırı yok")
     return dict(fisler)
 
 

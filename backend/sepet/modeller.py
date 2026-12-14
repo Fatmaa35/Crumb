@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 BIRIMLER = ("kg", "l", "adet")
@@ -9,6 +9,35 @@ BIRIMLER = ("kg", "l", "adet")
 
 class Taban(DeclarativeBase):
     pass
+
+
+def _simdi() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Kullanici(Taban):
+    """Paneli kullanan kişi. Her fiş bir kullanıcıya aittir; kişisel endeks, pano ve geçmiş
+    yalnız o kişinin fişlerinden hesaplanır. Parola düz metin saklanmaz (hesap.py)."""
+
+    __tablename__ = "kullanici"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ad: Mapped[str] = mapped_column(String(40), unique=True)  # giriş adı, küçük harfe çevrilmiş
+    parola_ozeti: Mapped[str] = mapped_column(String(200))
+    olusturma: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_simdi)
+
+
+class GirisAnahtari(Taban):
+    """Girişte verilen anahtar. Anahtarın kendisi değil SHA-256 özeti saklanır; veritabanı
+    ele geçse de anahtarlar kullanılamaz."""
+
+    __tablename__ = "giris_anahtari"
+
+    ozet: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kullanici_id: Mapped[int] = mapped_column(ForeignKey("kullanici.id", ondelete="CASCADE"), index=True)
+    son_gecerlilik: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    kullanici: Mapped[Kullanici] = relationship()
 
 
 class Magaza(Taban):
@@ -39,6 +68,9 @@ class Fis(Taban):
     tarih: Mapped[date] = mapped_column(Date, index=True)
     magaza_id: Mapped[int | None] = mapped_column(ForeignKey("magaza.id"))
     kaynak: Mapped[str] = mapped_column(String(20), default="manuel")  # manuel | csv | kamera
+    # Boşsa fiş kimseye ait değildir (hesaplardan önce yüklenmiş veri); `sepet sahiplen` ile atanır.
+    kullanici_id: Mapped[int | None] = mapped_column(ForeignKey("kullanici.id", ondelete="CASCADE"), index=True)
+    eklenme: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=_simdi)
 
     magaza: Mapped[Magaza | None] = relationship()
     satirlar: Mapped[list["FisSatiri"]] = relationship(back_populates="fis", cascade="all, delete-orphan")
