@@ -62,7 +62,7 @@ def test_cok_yanlis_denemede_bekletilir(istemci_ve_oturum):
 
 @pytest.mark.parametrize(
     "yontem,yol",
-    [("get", "/endeks"), ("get", "/seriler"), ("get", "/urunler"), ("get", "/fisler"),
+    [("get", "/endeks"), ("get", "/pano"), ("get", "/seriler"), ("get", "/urunler"), ("get", "/fisler"),
      ("get", "/fisler/disa-aktar"), ("delete", "/fisler/1"), ("get", "/hesap/ben")],
 )
 def test_kisisel_uclar_giris_ister(istemci_ve_oturum, yontem, yol):

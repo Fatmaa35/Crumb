@@ -1,4 +1,4 @@
-"""Veritabanı ile hesap çekirdeği (endeks.py) arasındaki ince katman.
+"""Veritabanı ile hesap çekirdeği (endeks.py, pano.py) arasındaki ince katman.
 API ve komut satırı aynı fonksiyonları kullanır.
 
 `kullanici_id` alan fonksiyonlarda bir sayı verilirse yalnız o kişinin fişleri kullanılır.
@@ -13,7 +13,7 @@ from datetime import date
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
-from . import endeks, kategoriler
+from . import endeks, kategoriler, pano
 from .endeks import Ay, Gozlem
 from .modeller import FiyatGozlemi, Fis, FisSatiri, IzlenenUrun, Magaza, ResmiGozlem, ResmiSeri, Urun
 from .toplayici import KAYNAKLAR
@@ -311,7 +311,7 @@ def dis_seriler(s: Session, en_cok_tasima: int = 3, kullanici_id: int | None = N
     return sonuc
 
 
-# --- Kişisel geçmiş -----------------------------------------------
+# --- Kişisel geçmiş ve pano -----------------------------------------------
 
 
 def _fis_ozeti(fis: Fis, satirlarla: bool = False) -> dict:
@@ -401,3 +401,43 @@ def sahipsizleri_ata(s: Session, kullanici_id: int) -> int:
     """Hesaplardan önce yüklenmiş (sahibi olmayan) fişleri kişiye bağlar. Kaç fiş atandığını döner."""
     sonuc = s.execute(update(Fis).where(Fis.kullanici_id.is_(None)).values(kullanici_id=kullanici_id))
     return sonuc.rowcount or 0
+
+
+def pano_verisi(
+    s: Session, kullanici_id: int, seri_kod: str | None, donem: str = "tum", en_cok_tasima: int = 3
+) -> dict:
+    """Panonun bütün verisi tek istekte. Hepsi yalnız bu kişinin fişlerinden hesaplanır."""
+    if donem not in pano.DONEMLER:
+        raise ValueError(f"bilinmeyen dönem: {donem} ({', '.join(pano.DONEMLER)})")
+    tum = gozlemleri_yukle(s, kullanici_id)
+    gozlemler = pano.donem_kes(tum, pano.DONEMLER[donem])
+    aylar = karsilastirma(s, seri_kod, en_cok_tasima, gozlemler=gozlemler)
+    urun_idleri = {g.urun_id for g in gozlemler}
+    bilgiler = {
+        u.id: pano.UrunBilgi(u.ad, u.birim, u.kategori)
+        for u in (s.scalars(select(Urun).where(Urun.id.in_(urun_idleri))) if urun_idleri else [])
+    }
+    fis_sorgusu = select(Fis.tarih).where(Fis.kullanici_id == kullanici_id)
+    fis_tarihleri = list(s.scalars(fis_sorgusu))
+    donem_fisleri = [t for t in fis_tarihleri if aylar and t >= date.fromisoformat(aylar[0]["ay"] + "-01")]
+    kayit = s.get(ResmiSeri, seri_kod) if seri_kod else None
+    return {
+        "donem": donem,
+        "resmi_seri": seri_kod,
+        "resmi_ad": kayit.ad if kayit else None,
+        "resmi_kaynak": kayit.kaynak if kayit else None,
+        "ozet": {
+            "fis_sayisi": len(donem_fisleri),
+            "toplam_fis_sayisi": len(fis_tarihleri),
+            "urun_sayisi": len(urun_idleri),
+            "harcama": round(sum(g.harcama for g in gozlemler), 2),
+            "ilk_tarih": min(fis_tarihleri).isoformat() if fis_tarihleri else None,
+            "son_tarih": max(fis_tarihleri).isoformat() if fis_tarihleri else None,
+        },
+        "donem_degisimi": pano.donem_degisimi(aylar),
+        "aylar": aylar,
+        "aylik_harcama": pano.aylik_harcama(gozlemler),
+        "kategoriler": pano.kategori_kirilimi(gozlemler, bilgiler, en_cok_tasima),
+        "urunler": pano.urun_degisimleri(gozlemler, bilgiler),
+        "uyarilar": pano.kisisel_uyarilar(len(urun_idleri), aylar, len(donem_fisleri)),
+    }

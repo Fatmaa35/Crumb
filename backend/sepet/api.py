@@ -327,6 +327,18 @@ def endeks(kisi: Kisi, seri: str | None = None, s: Session = Depends(oturum)) ->
     }
 
 
+@app.get("/pano")
+def pano(
+    kisi: Kisi,
+    donem: Literal["tum", "yil"] = "tum",
+    seri: str | None = None,
+    s: Session = Depends(oturum),
+) -> dict:
+    """Panonun bütün verisi: özet, kişisel ve resmî seri, aylık harcama, kategori kırılımı,
+    en çok artan ve düşen ürünler, az veri uyarıları. `donem=yil` son 13 ayı (aynı aydan aynı aya) alır."""
+    return servis.pano_verisi(s, kisi.id, seri or ayarlar.gida_seri_kodu, donem, ayarlar.en_cok_tasima_ay)
+
+
 @app.get("/seriler")
 def seriler(kisi: Kisi, s: Session = Depends(oturum)) -> list[dict]:
     """Raf ve hal fiyatı serileri. Kişisel endeksten ayrıdır; her biri kaynağı,
