@@ -405,4 +405,4 @@ Bu proje TCMB, TÜİK, Eurostat, İzmir Büyükşehir Belediyesi, Open Food Fact
 
 ## Geliştirici
 
-Fatma Kaplan ([@Fatmaa35](https://github.com/Fatmaa35)). Depo: https://github.com/Fatmaa35/sepet-takip
+Fatma Kaplan ([@Fatmaa35](https://github.com/Fatmaa35)). Depo: https://github.com/Fatmaa35/Crumb
