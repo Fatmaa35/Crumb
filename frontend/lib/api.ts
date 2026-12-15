@@ -28,14 +28,17 @@ export function oturumAc(o: Oturum) {
   localStorage.setItem(AD, o.ad);
 }
 
-/** Çıkışta telefonda kalan kişisel kopyaları da siler (pano ve ürün listesi). Bekleyen fişler
- * silinmez: henüz gönderilmediler; bekleyen.ts onları kişiye göre ayırır. */
+/** Çıkışta telefonda kalan kişisel kopyaları da siler (pano, tasarruf, bütçe ve ürün listesi).
+ * Bekleyen fişler ve alışveriş listesi silinmez: biri henüz gönderilmedi, öbürünü kişi kendisi
+ * yazdı; ikisi de kişiye göre ayrı tutulur. */
 export function oturumKapat() {
   const ad = localStorage.getItem(AD);
   localStorage.removeItem(ANAHTAR);
   localStorage.removeItem(AD);
   if (ad) {
-    for (const k of Object.keys(localStorage)) if (k.startsWith(`sepet.pano.${ad}.`) || k === `sepet.urunler.${ad}`) localStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith(`sepet.pano.${ad}.`) || k.startsWith(`sepet.kayit.${ad}.`) || k === `sepet.urunler.${ad}`) localStorage.removeItem(k);
+    }
   }
 }
 
@@ -246,4 +249,154 @@ export type YuklemeOzeti = {
   kuru: boolean;
   yuklenen: number;
   atlanan: number;
+};
+
+// --- Crumb özellikleri -------------------------------------------------------
+
+export type GizliZamOlayi = {
+  urun: string;
+  eski_ad: string;
+  yeni_ad: string;
+  birim: string;
+  tur: "gizli" | "kismen";
+  eski_miktar_metni: string;
+  yeni_miktar_metni: string;
+  kuculme_yuzde: number;
+  eski_paket_fiyati: number;
+  yeni_paket_fiyati: number;
+  paket_fiyat_degisim_yuzde: number;
+  eski_birim_fiyat: number;
+  yeni_birim_fiyat: number;
+  birim_fiyat_degisim_yuzde: number;
+  gizli_pay_yuzde: number;
+  son_eski_tarih: string;
+  ilk_yeni_tarih: string;
+  zincirler: string[];
+  fazladan_odenen: number;
+  guven: "yuksek" | "dusuk";
+  aciklama: string;
+};
+
+export type GizliZam = { olaylar: GizliZamOlayi[]; incelenen_urun: number; toplam_fazladan: number; not: string };
+
+export type KendiMagazaUrunu = {
+  urun: string;
+  birim: string;
+  en_ucuz_zincir: string;
+  olasi_tasarruf: number;
+  pahali_alim_sayisi: number;
+  alim_sayisi: number;
+  son_fiyatlar: { zincir: string; birim_fiyat: number; tarih: string }[];
+};
+
+export type RafKarsilastirma = {
+  urun: string;
+  birim: string;
+  dis_ad: string;
+  kaynak: string;
+  kaynak_kodu: string;
+  puan: number;
+  elle: boolean;
+  karsilastirilan: number;
+  pahali: number;
+  tasarruf: number;
+  son_alim: { tarih: string; zincir: string | null; birim_fiyat: number };
+  son_dis: { tarih: string; birim_fiyat: number };
+};
+
+export type HalReferansi = {
+  urun: string;
+  birim: string;
+  dis_ad: string;
+  kaynak: string;
+  kat: number;
+  son_alim: { tarih: string; birim_fiyat: number };
+  son_hal: { tarih: string; birim_fiyat: number };
+};
+
+export type Eslesme = {
+  urun_id: number;
+  urun: string;
+  izlenen_id: number | null;
+  dis_ad: string | null;
+  kaynak: string | null;
+  puan: number | null;
+  elle: boolean;
+};
+
+export type Tasarruf = {
+  donem: { bas: string; son: string; gun: number };
+  kendi_magazalar: {
+    urunler: KendiMagazaUrunu[];
+    zincirler: { zincir: string; alim: number; pahali_alim: number; tasarruf: number }[];
+    toplam_tasarruf: number;
+  };
+  dis_kaynaklar: { raf: RafKarsilastirma[]; hal: HalReferansi[]; eslesmeler: Eslesme[]; toplam_tasarruf: number };
+  toplam_tasarruf: number;
+  uyarilar: string[];
+  not: string;
+};
+
+export type ListeOnerisi = {
+  urun: string;
+  birim: string;
+  alim_gunu: number;
+  son_alim: string;
+  aralik_gun: number;
+  sonraki: string;
+  gecikme_gun: number;
+  durum: "zamani_geldi" | "yakinda" | "sonra";
+  her_zamanki_miktar_metni: string;
+  her_zamanki_adet: number;
+  tahmini_tutar: number;
+  fiyat_eski: boolean;
+  son_zincir: string | null;
+  en_ucuz: { zincir: string; birim_fiyat: number; tahmini_tutar: number; tarih: string } | null;
+};
+
+export type ListeOnerileri = {
+  bugun: string;
+  zamani_gelen: ListeOnerisi[];
+  yakinda: ListeOnerisi[];
+  sik_alinan: ListeOnerisi[];
+  tahmini_toplam: number;
+  not: string;
+};
+
+export type ListeTahminKalemi = {
+  ad: string;
+  adet: number | null;
+  eslesen: string | null;
+  miktar_metni?: string;
+  tahmini_tutar: number | null;
+  fiyat_tarihi?: string;
+  fiyat_eski?: boolean;
+  son_zincir?: string | null;
+  en_ucuz_zincir?: string | null;
+  en_ucuz_tutar?: number | null;
+};
+
+export type ListeTahmini = {
+  kalemler: ListeTahminKalemi[];
+  toplam: number;
+  bilinmeyen: number;
+  eski_fiyatli: number;
+  en_ucuzla_toplam: number;
+};
+
+export type Butce = {
+  ay: string;
+  bugun: string;
+  sinir: number | null;
+  harcanan: number;
+  gecen_gun: number;
+  kalan_gun: number;
+  ay_sonu_tahmini: number | null;
+  tahmin_yontemi: string | null;
+  gecmis_aylar: { ay: string; harcama: number }[];
+  kalan: number | null;
+  gunluk_kalan: number | null;
+  asim_tahmini: number | null;
+  seviye: "sinir_yok" | "iyi" | "dikkat" | "asacak" | "asildi";
+  mesaj: string | null;
 };

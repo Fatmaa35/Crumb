@@ -209,7 +209,7 @@ export default function FisOku() {
       <h1>Fiş okut</h1>
       <p className="not">
         Fişi düz bir yüzeye koy, tamamı görünecek şekilde yukarıdan çek. Okunan satırları fişle karşılaştır;
-        hiçbir şey sen onaylamadan kaydedilmez.
+        hiçbir şey sen onaylamadan kaydedilmez. Fiş yanında değilse <Link href="/fis-ekle">elle ekleyebilirsin</Link>.
       </p>
 
       <div className="dugmeler">

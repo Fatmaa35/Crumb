@@ -6,14 +6,18 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, oturum, oturumKapat } from "../lib/api";
+import { api, apiJson, oturum, oturumKapat, type Butce } from "../lib/api";
+import { bugun } from "../lib/bicim";
 import { bekleyenFisler, bekleyenFotolar, bekleyenleriGonder } from "../lib/bekleyen";
+import { kaydet, kayitliOku } from "../lib/kayitli";
 
 const SAYFALAR = [
-  { yol: "/", ad: "Pano", simge: "▤" },
-  { yol: "/fis-oku", ad: "Fiş okut", simge: "◉" },
-  { yol: "/fis-ekle", ad: "Fiş ekle", simge: "+" },
-  { yol: "/gecmis", ad: "Geçmiş", simge: "☰" },
+  { yol: "/", ad: "Pano", simge: "▤", alt: true },
+  { yol: "/fis-oku", ad: "Fiş okut", simge: "◉", alt: true },
+  { yol: "/fis-ekle", ad: "Fiş ekle", simge: "+", alt: false }, // telefonda Fiş okut ve Geçmiş sayfalarından açılır
+  { yol: "/liste", ad: "Liste", simge: "✓", alt: true },
+  { yol: "/tasarruf", ad: "Tasarruf", simge: "%", alt: true },
+  { yol: "/gecmis", ad: "Geçmiş", simge: "☰", alt: true },
 ];
 
 /** Giriş gerektirmeyen sayfalar. */
@@ -26,6 +30,8 @@ export default function Ust() {
   const [cevrimici, setCevrimici] = useState(true);
   const [bekleyen, setBekleyen] = useState(0);
   const [bildirim, setBildirim] = useState<string | null>(null);
+  const [butce, setButce] = useState<Butce | null>(null);
+  const [butceKapali, setButceKapali] = useState<string | null>(null);
 
   // Oturum yoksa giriş sayfasına.
   useEffect(() => {
@@ -74,6 +80,29 @@ export default function Ust() {
     };
   }, [ad]);
 
+  // Bütçe uyarısı: sınır aşıldıysa ya da bu gidişle aşılacaksa üstte bir şerit. Uygulama
+  // kapalıyken bildirim gönderilmez; şerit yalnız uygulama açılınca görünür.
+  useEffect(() => {
+    if (!ad) return;
+    const oku = () => setButce(kayitliOku<Butce>("/butce")?.veri ?? null);
+    oku();
+    setButceKapali(localStorage.getItem(`sepet.kayit.${ad}.butce-kapat`));
+    apiJson<Butce>("/butce")
+      .then((b) => {
+        kaydet("/butce", b);
+        setButce(b);
+      })
+      .catch(() => {});
+    window.addEventListener("sepet-butce", oku);
+    return () => window.removeEventListener("sepet-butce", oku);
+  }, [ad]);
+
+  function butceUyarisiniKapat() {
+    const gun = bugun();
+    localStorage.setItem(`sepet.kayit.${ad}.butce-kapat`, gun);
+    setButceKapali(gun);
+  }
+
   useEffect(() => {
     if (!bildirim) return;
     const z = window.setTimeout(() => setBildirim(null), 6000);
@@ -93,7 +122,7 @@ export default function Ust() {
       <header className="ust">
         <Link href="/" className="marka">
           <img src="/ikon/ikon-192.png" alt="" width={28} height={28} />
-          Sepet Takip
+          Crumb
         </Link>
         {gezinme && (
           <nav className="ust-gezinme" aria-label="Sayfalar">
@@ -123,6 +152,14 @@ export default function Ust() {
           Telefonda gönderilmeyi bekleyen {bekleyen} kayıt var. <Link href="/gecmis#bekleyenler">Gör</Link>
         </p>
       )}
+      {gezinme && butce && (butce.seviye === "asildi" || butce.seviye === "asacak") && butceKapali !== bugun() && butce.mesaj && (
+        <p className="serit tehlike-serit" role="status">
+          {butce.mesaj}
+          <button type="button" className="bag" onClick={butceUyarisiniKapat}>
+            Bugün gösterme
+          </button>
+        </p>
+      )}
       {bildirim && (
         <p className="serit basarili-serit" role="status">
           {bildirim}
@@ -130,7 +167,7 @@ export default function Ust() {
       )}
       {gezinme && (
         <nav className="alt-gezinme" aria-label="Sayfalar">
-          {SAYFALAR.map((s) => (
+          {SAYFALAR.filter((s) => s.alt).map((s) => (
             <Link key={s.yol} href={s.yol} aria-current={yol === s.yol ? "page" : undefined}>
               <span aria-hidden="true">{s.simge}</span>
               {s.ad}

@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ApiHatasi, BaglantiYok, apiJson, oturum, type DisSeri, type Donem, type KategoriSatiri, type Pano, type UrunDegisimi } from "../lib/api";
+import { ApiHatasi, BaglantiYok, apiJson, oturum, type DisSeri, type Donem, type GizliZam, type KategoriSatiri, type Pano, type Tasarruf, type UrunDegisimi } from "../lib/api";
+import { useKayitli } from "../lib/kayitli";
 import { ayAdi, gunAdi, tl, yuzde } from "../lib/bicim";
+import ButceKarti from "./Butce";
 import Cubuklar from "./Cubuklar";
 import DisSeriler from "./DisSeriler";
 import Grafik from "./Grafik";
@@ -68,9 +70,42 @@ export default function PanoSayfasi() {
       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
       {!pano && yukleniyor && <p className="not">Yükleniyor…</p>}
       {pano && pano.ozet.toplam_fis_sayisi === 0 && <IlkAdimlar />}
+      {pano && pano.ozet.toplam_fis_sayisi > 0 && <ButceKarti />}
+      {pano && pano.ozet.toplam_fis_sayisi > 0 && <TasarrufKartlari />}
       {pano && pano.ozet.toplam_fis_sayisi > 0 && <PanoIcerik p={pano} />}
       {pano && pano.ozet.toplam_fis_sayisi > 0 && <DisSeriler seriler={seriler} />}
     </>
+  );
+}
+
+function TasarrufKartlari() {
+  const zam = useKayitli<GizliZam>("/gizli-zam").veri;
+  const tas = useKayitli<Tasarruf>("/tasarruf?gun=90").veri;
+  if (!zam && !tas) return null;
+  return (
+    <section className="ilk-adimlar">
+      <div className="kartlar">
+        {zam && (
+          <Link href="/tasarruf#gizli-zam" className="kart">
+            <span>Gizli zam</span>
+            <strong className="sayi">{zam.olaylar.length === 0 ? "Bulunmadı" : `${zam.olaylar.length} üründe paket küçüldü`}</strong>
+            <span>{zam.olaylar.length === 0 ? `${zam.incelenen_urun} ürün incelendi.` : `Yeni boylarla fazladan ${tl(zam.toplam_fazladan, false)} ödedin.`}</span>
+          </Link>
+        )}
+        {tas && (
+          <Link href="/tasarruf#ucuz-yer" className="kart">
+            <span>Son 3 ayda daha ucuz yer</span>
+            <strong className="sayi">{tl(tas.toplam_tasarruf, false)}</strong>
+            <span>Aynı ürünleri en ucuz gördüğün yerden alsaydın kalacak fark.</span>
+          </Link>
+        )}
+        <Link href="/liste" className="kart">
+          <span>Alışveriş listesi</span>
+          <strong className="sayi">Listeye geç</strong>
+          <span>Alma zamanı gelenler ve tahmini tutar.</span>
+        </Link>
+      </div>
+    </section>
   );
 }
 
