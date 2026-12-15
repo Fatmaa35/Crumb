@@ -3,9 +3,9 @@ import type { MetadataRoute } from "next";
 // Telefona "uygulama olarak yükle" bilgisi. Next.js bunu /manifest.webmanifest adresinde sunar.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Sepet Takip",
-    short_name: "Sepet",
-    description: "Kendi fişlerinden kişisel market sepeti enflasyonu",
+    name: "Crumb",
+    short_name: "Crumb",
+    description: "Kendi fişlerinden kişisel market sepeti enflasyonu, gizli zamlar, alışveriş listesi ve bütçe",
     lang: "tr",
     dir: "ltr",
     start_url: "/",
@@ -22,6 +22,7 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       { name: "Fiş okut", url: "/fis-oku", icons: [{ src: "/ikon/ikon-192.png", sizes: "192x192" }] },
+      { name: "Alışveriş listesi", short_name: "Liste", url: "/liste", icons: [{ src: "/ikon/ikon-192.png", sizes: "192x192" }] },
       { name: "Fiş ekle", url: "/fis-ekle", icons: [{ src: "/ikon/ikon-192.png", sizes: "192x192" }] },
       { name: "Geçmiş", url: "/gecmis", icons: [{ src: "/ikon/ikon-192.png", sizes: "192x192" }] },
     ],

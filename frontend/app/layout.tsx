@@ -4,10 +4,10 @@ import "./globals.css";
 import Ust from "./Ust";
 
 export const metadata: Metadata = {
-  title: { default: "Sepet Takip", template: "%s · Sepet Takip" },
-  description: "Kendi fişlerinden kişisel market sepeti enflasyonu",
-  applicationName: "Sepet Takip",
-  appleWebApp: { capable: true, title: "Sepet", statusBarStyle: "default" },
+  title: { default: "Crumb", template: "%s · Crumb" },
+  description: "Kendi fişlerinden kişisel market sepeti enflasyonu, gizli zamlar, alışveriş listesi ve bütçe",
+  applicationName: "Crumb",
+  appleWebApp: { capable: true, title: "Crumb", statusBarStyle: "default" },
   formatDetection: { telephone: false },
 };
 

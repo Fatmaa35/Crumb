@@ -1,17 +1,18 @@
-// Sepet Takip service worker.
+// Crumb service worker.
 //
 // Ne yapar:
 // - Uygulama kabuğunu (sayfalar ve /_next/static dosyaları) kurulurken telefona kaydeder; böylece
-//   bağlantı yokken de Pano, Fiş okut, Fiş ekle ve Geçmiş sayfaları açılır.
+//   bağlantı yokken de Pano, Fiş okut, Fiş ekle, Liste, Tasarruf ve Geçmiş sayfaları açılır.
 // - Sayfaları önce ağdan ister (her zaman en yeni sürüm), ağ yoksa kayıtlı kopyayı gösterir.
-// - /api isteklerine hiç dokunmaz: kişisel veri service worker önbelleğine yazılmaz. Pano'nun
-//   çevrimdışı kopyasını sayfa kendisi tutar, bekleyen fişleri IndexedDB tutar (lib/bekleyen.ts).
+// - /api isteklerine hiç dokunmaz: kişisel veri service worker önbelleğine yazılmaz. Pano, tasarruf
+//   ve bütçenin çevrimdışı kopyasını sayfalar kendisi tutar (lib/kayitli.ts), alışveriş listesi de
+//   telefonda durur; bekleyen fişleri IndexedDB tutar (lib/bekleyen.ts).
 //
 // Sürümü değiştirince eski önbellek silinir.
-const SURUM = "v1";
+const SURUM = "v2";
 const KABUK = `sepet-kabuk-${SURUM}`;
 const DURAGAN = `sepet-duragan-${SURUM}`;
-const SAYFALAR = ["/", "/fis-oku", "/fis-ekle", "/gecmis", "/giris", "/cevrimdisi"];
+const SAYFALAR = ["/", "/fis-oku", "/fis-ekle", "/liste", "/tasarruf", "/gecmis", "/giris", "/cevrimdisi"];
 const DIGER = ["/manifest.webmanifest", "/ikon/ikon-192.png", "/ikon/ikon-512.png", "/icon.png"];
 
 self.addEventListener("install", (olay) => {
