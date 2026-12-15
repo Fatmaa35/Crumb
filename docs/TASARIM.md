@@ -143,12 +143,28 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 | K26 | Kategori, girilmediyse ürün adından tahmin edilir ve veritabanına yazılmaz | Pano kategori kırılımını boş göstermesin; tahminin kalıcı veriye karışmaması gerekir | Tahmin basit anahtar kelime kuralı; yanlış kategoriye düşen ürün olabilir, pano bunu "tahmin" diye belirtir |
 | K27 | Ürün değişimi, ürünün ilk ve son alındığı aydaki medyan birim fiyattan | Anlaşılır ve fişte doğrudan karşılığı var | Ara aylardaki iniş çıkış görünmez; en az iki ayda alınmayan ürün listeye girmez |
 
+## 8b. Gizli zam, nerede daha ucuzdu, liste ve bütçe (Aralık 2026)
+
+Uygulamanın adı bu sürümde Crumb oldu; Python paketi, veritabanı tabloları ve `sepet` komutu geriye uyum için aynı kaldı.
+
+**Ortak katman (`eslestirme.py`).** Ürün adı Türkçe karaktersiz büyük harfe katlanır; paket boyu (`500 g`, `1,5 L`, `10'lu`, `6x200 ml`) ve "ADET", "PAKET" gibi gürültü sözcükleri atılarak bir *aile anahtarı* çıkar. Aile anahtarı + birim aynı olan alımlar aynı ürünün farklı boyları sayılır. Dış kaynaklarla eşleşme sözcük benzerliğiyle (Dice; sözcükler eşit, en az 3 harfli önek ya da 4+ harfte %80 benzer sayılır) yapılır, 0,75 altı eşleşme kabul edilmez. Kullanıcı yanlış eşleşmeyi `urun_bagi` tablosuna yazılan elle kayıtla kapatabilir.
+
+**Gizli zam.** Bir ailenin alımları paket boyuna göre dönemlere ayrılır (%3 tolerans). Bir boy geçişi ancak eski boy geçişten sonra hiç, yeni boy geçişten önce hiç görülmediyse küçülme sayılır; böylece iki boyu birlikte alan biri yanlış uyarı almaz. İki tarafın son/ilk üç alımının ortancası karşılaştırılır. Birim fiyat en az %1 arttıysa olay yazılır; paket fiyatı %0,5'ten az değiştiyse "gizli", fazlaysa "kısmen". Tek alımlık taraflar "düşük güven" olarak işaretlenir.
+
+**Nerede daha ucuzdu.** Kendi zincirlerin arasında her alım, aynı ailede ±30 gün içindeki diğer zincirlerin ortanca birim fiyatıyla karşılaştırılır; en az %2 fark sayılır. ŞOK raf ve Open Prices için ±7 gün içindeki en yakın gözlem kullanılır; ŞOK'tan yapılmış bir alım ŞOK rafıyla karşılaştırılmaz. Hal fiyatı toptandır; tasarrufa eklemek yanıltıcı olacağı için yalnız oran gösterilir.
+
+**Liste.** Liste sunucuda tutulmaz: kişinin yazdığı serbest metindir ve markette bağlantı olmadan açılması gerekir. Sunucu öneri ve tahmin verir. Aralık, farklı alım günleri arasındaki farkların ortancasıdır (ortalama, bir kerelik uzun boşluklarla bozulur). Tahminde paketli ürünler için her zamanki paket sayısı bugünkü boyla çarpılır; paket küçüldüyse kişi yine aynı sayıda paket alır. Boyu değişen ya da tartılan ürünlerde ortanca miktar kullanılır.
+
+**Bütçe.** `butce` tablosu kişi başına tek aylık sınır tutar. Ay sonu tahmini `w × bu ayın hızı + (1 − w) × önceki ayların günlük ortalaması`, `w = geçen gün / ayın gün sayısı`. Önceki ay yoksa ilk 7 gün tahmin verilmez. Seviyeler: sınır yok, iyi, dikkat (%80), aşacak (tahmin sınırı geçiyor), aşıldı.
+
 ## 9. Bilinen sınırlar
 
 - **Küçük örneklem:** Bir hanenin ayda birkaç fişi istatistiksel olarak gürültülü. Kapsama oranı bunu görünür kılar; düşük kapsamalı aylar dikkatle okunmalı.
-- **Ürün eşleme:** "Süt 1 L" ile "Süt 1lt" farklı ürün sayılır. Otomatik tamamlama (sonraki adım) bunu azaltır.
+- **Ürün eşleme:** Endeks hesabında "Süt 1 L" ile "Süt 1lt" hâlâ farklı ürün sayılır. Yeni özellikler (gizli zam, ucuz yer, liste) aile anahtarıyla bunları birleştirir; endeksin de aynı katmana geçmesi sonraki adım.
+- **Gizli zam ve marka:** Aynı adla satılan farklı markalar (ör. iki markanın "Makarna 500 g"si) aynı aile sayılabilir. Fişte marka yazıyorsa ayrılır.
+- **Bütçe uyarısı:** Uyarı uygulama açılınca görünür; uygulama kapalıyken telefon bildirimi gönderilmez.
 - **Raf fiyatı ödenen fiyat değil:** ŞOK sitesindeki fiyat kampanyalı olabilir, şubeye göre değişebilir. Hal fiyatı toptandır. Open Prices fiyatları farklı şehir ve marketlerden gelir. Hiçbiri "senin enflasyonun" değildir; yalnız bağlam verir.
-- **Ekran görüntüleri:** README'deki görüntüler hesaplardan ve panodan önceki panele ait.
+- **Ekran görüntüleri:** README'deki görüntüler hesaplardan, panodan ve Crumb özelliklerinden önceki panele ait.
 - **Kategori farkı:** Kişisel sepette temizlik ürünü varsa TÜİK gıda endeksiyle birebir aynı şeyi ölçmez. Karşılaştırma yalnız gıda kategorileriyle yapılırsa daha adil olur (sonraki adım).
 
 - **Demo verisi:** Açık fiş setindeki hanelerin ülkesi kaynakta yazmıyor; 2 numaralı hanenin Belçika'da olduğu mağaza adlarından tahmin ediliyor. Paket miktarı ürün adından okunuyor; okunamayan ürünler adet sayılıyor. Bu birim fiyatın düzeyini etkiler, aynı ürünün aylar arası değişimini etkilemez.
@@ -166,7 +182,7 @@ Her adımın el hesabıyla doğrulanmış testi `backend/tests/test_endeks.py` i
 
 12 Aralık 2026'da README'si okundu. Tek zincirin (ŞOK) sitesinden 83 ürünün raf fiyatını GitHub Actions ile her gün topluyor, İzmir Büyükşehir'in hal fiyatı açık verisini (CC BY 4.0) ekliyor, eşit ağırlıklı geometrik ortalama (Jevons) ile günlük zincirliyor ve genel TÜFE ile karşılaştırıyor. Veri toplama Kasım 2026'da başlamış.
 
-| | sepet-enflasyonu | Sepet Takip |
+| | sepet-enflasyonu | Crumb |
 |---|---|---|
 | Soru | Markette raf fiyatı ne yaptı? | Benim ödediğim fiyat ne yaptı? |
 | Veri | Bir zincirin sitesinden günlük toplama | Kendi fişlerin; ek olarak az sayıda ŞOK ürünü ve İzmir hal fiyatı, ayrı seriler halinde |

@@ -1,6 +1,6 @@
-# Sepet Takip
+# Crumb
 
-Kendi market fişlerinden **kişisel sepet enflasyonunu** hesaplar ve TÜİK'in gıda enflasyonuyla yan yana gösterir.
+Kendi market fişlerinden **kişisel sepet enflasyonunu** hesaplar ve TÜİK'in gıda enflasyonuyla yan yana gösterir. Fişlerinden gizli zamları yakalar, aynı ürünün nerede daha ucuz olduğunu gösterir, alışveriş listeni ve aylık bütçeni tutar.
 
 "Gıda enflasyonu %31 açıklandı, peki benim aldıklarım ne kadar pahalandı?" sorusunun cevabı.
 
@@ -8,6 +8,10 @@ Kendi market fişlerinden **kişisel sepet enflasyonunu** hesaplar ve TÜİK'in 
 - **Dürüst raporlama:** Her ay için "kapsama" gösterilir: sepetin ne kadarı o ay gerçekten fişte görüldü.
 - **Kendi hesabın:** Her kullanıcı kendi fişlerini görür. Geçmiş sayfasında bütün fişlerin, satırları, silme, CSV yedeği ve toplu yükleme var.
 - **Pano:** Tek cümlelik özet ("sepetin %28 pahalandı, resmî gıda %31"), kişisel ve resmî endeks grafiği, aylık harcama, harcamanın kategorilere dağılımı, en çok pahalanan ve ucuzlayan ürünler. Veri azsa uyarı çıkar.
+- **Gizli zam:** Fiyatı aynı kalıp paketi küçülen (500 g → 400 g) ürünleri bulur, birim fiyattaki gerçek artışı ve bu yüzden fazladan ödediğini gösterir.
+- **Nerede daha ucuzdu:** Aynı ürünü farklı zincirlerden aldıysan hangisinin ucuz olduğunu ve aradaki farkı hesaplar. ŞOK raf ve Open Prices fiyatlarıyla da karşılaştırır; hal fiyatı yalnız "kaç katı" olarak gösterilir.
+- **Alışveriş listesi:** Ne kadar sıklıkla aldığına bakıp alma zamanı gelenleri önerir, listenin tahmini tutarını ve en ucuz aldığın yerden kaça çıkacağını söyler. Liste telefonda durur, markette bağlantı olmadan da açılır.
+- **Aylık bütçe:** Sınır koyarsın; harcanan, kalan, ay sonu tahmini ve sınırda kalmak için günlük tutar görünür. Sınır aşıldıysa ya da bu gidişle aşılacaksa uygulamanın üstünde uyarı çıkar.
 - **Telefona yüklenir (PWA):** Ana ekrana eklenir, uygulama gibi açılır. Bağlantı yokken girilen fişler ve çekilen fiş fotoğrafları telefonda bekler, bağlantı gelince gönderilir.
 - **Veri kaynakları:** Kendi fişlerin (form ya da [CSV şablonu](data/sablon/OKUBENI.md)) ve TCMB EVDS üzerinden TÜİK gıda endeksi. İsteğe bağlı ek seriler: ŞOK raf fiyatı, İzmir hal fiyatı (toptan) ve Open Prices gönüllü fiyatları; kişisel endeksten ayrı, az veri varsa uyarıyla gösterilir. Demo için açık bir fiş veri seti (Belçika, 2021-2022) hazır gelir. marketfiyati.org.tr, Migros, A101 ve BİM'den veri **çekilmiyor**, çünkü kullanım koşulları bunu yasaklıyor. Ayrıntı: [docs/VERI_ERISIMI.md](docs/VERI_ERISIMI.md).
 
@@ -262,6 +266,31 @@ Bu sayılar üretilmiş görüntülere aittir. Buruşmuş, solmuş ya da katlanm
 cd backend && python -m olcum.olc --adet 40 --tohum 2 --zorluk kolay orta zor --motor rapidocr tesseract
 ```
 
+## Gizli zam, nerede daha ucuzdu, liste ve bütçe
+
+Dördü de yalnız senin fişlerinden çalışır ve ortak bir ürün eşleştirme katmanını kullanır (`sepet/eslestirme.py`): ürün adı büyük harfe ve Türkçe karaktersiz yazıma çevrilir, paket boyu (500 g, 1 L, 10'lu) addan ayrılır. Böylece "Makarna 500 g" ile "Makarna 400 g" aynı ürünün iki boyu, "Süt 1 L" ile "SUT 1LT" aynı ürün sayılır. Karşılaştırma her zaman birim fiyatla (TL/kg, TL/L, TL/adet) yapılır.
+
+**Tasarruf** sayfası iki bölümden oluşur:
+
+- **Gizli zamlar:** Bir ürünün paketi küçüldüyse (eski boy bir daha görülmeyip yeni boy hiç görülmemişse) eski ve yeni boyun son üçer alımı karşılaştırılır. Birim fiyat en az %1 arttıysa gösterilir. Paket fiyatı %0,5'ten az değiştiyse "gizli zam", paket fiyatı da arttıysa "kısmen gizli" denir ve artışın ne kadarının küçülmeden geldiği yazar. "Fazladan" tutar, yeni boyla yaptığın alımlarda eski birim fiyata göre ödediğin farktır.
+- **Nerede daha ucuzdu:** Seçilen dönemde (30 gün, 3 ay, 1 yıl) aldığın her ürün için, aynı ürünü ±30 gün içinde başka bir zincirden daha ucuza aldıysan (en az %2) aradaki fark sayılır. ŞOK raf ve Open Prices fiyatlarıyla karşılaştırma ±7 gün içindeki en yakın fiyatla yapılır. İzmir hal fiyatı toptan olduğu için tasarrufa **katılmaz**; yalnız "ödediğin fiyat hal fiyatının kaç katı" olarak gösterilir. Otomatik eşleşme yanlışsa panelden kapatılabilir; o ürün artık karşılaştırılmaz.
+
+**Liste** sayfasında listeye yazdıkların telefonda (tarayıcının yerel deposunda) tutulur, sunucuya gönderilmez. Sunucu yalnız iki şey yapar:
+
+- **Öneri:** En az iki farklı günde aldığın ürünler için alımlar arası günlerin ortancası "aralık" sayılır. Son alımın üstüne aralık eklenen gün geldiyse (ya da 2 gün kaldıysa) "alma zamanı gelenler"e, bir hafta kaldıysa "bu hafta"ya girer. Aralığın üç katından uzun süredir almadığın ürünler önerilmez.
+- **Tahmini tutar:** Listedeki her ad aldığın ürünlerle eşleştirilir; adet yazdıysan son paket fiyatıyla, yazmadıysan her zaman aldığın paket sayısının bugünkü boyuyla hesaplanır. Hiç almadığın ürünlerin fiyatı bilinmez ve toplamda ayrıca söylenir. Son 60 günde başka bir zincirde daha ucuza aldıysan o yer ve tutar da gösterilir.
+
+**Bütçe** panonun üstündedir. Ay sonu tahmini, bu ayın harcama hızıyla önceki en çok üç ayın günlük ortalamasının, ayın geçen kısmına göre ağırlıklı birleşimidir; önceki ay yoksa ayın ilk haftası dolmadan tahmin verilmez. Gün, `SAAT_DILIMI` ayarına göre (varsayılan Europe/Istanbul) hesaplanır. Uyarı yalnız uygulama açıkken görünür; telefon bildirimi gönderilmez.
+
+```bash
+crumb gizli-zam --kullanici fatma
+crumb butce --kullanici fatma                 # bu ayın durumu
+crumb butce --kullanici fatma --sinir 12000   # aylık sınır koy
+crumb butce --kullanici fatma --kaldir
+```
+
+`crumb` ve `sepet` aynı komuttur; eski betikler `sepet` ile çalışmaya devam eder.
+
 ## Ek fiyat serileri
 
 Üç isteğe bağlı kaynak var: ŞOK raf fiyatı, İzmir hal fiyatı (toptan) ve Open Prices gönüllü fiyatları.
@@ -320,18 +349,24 @@ Her ek seri ürün ve fiyat sayısıyla gelir. Ürün sayısı 5'ten azsa, henü
 cd backend && pytest
 ```
 
-Hesaplar (parola, giriş anahtarı, deneme sınırı, kişiye göre ayırma), geçmiş, CSV yükleme ve pano hesapları ayrı testlerle korunuyor. Hesap çekirdeği (`sepet/endeks.py`) el hesabıyla doğrulanmış testlerle korunuyor: Laspeyres bağı, medyan, eksik ay taşıma, kapsama, baz değiştirme, iki baz yıllı serinin zincirlenmesi. GitHub Actions her push'ta arka uç testlerini ve ön yüz derlemesini çalıştırır.
+Hesaplar (parola, giriş anahtarı, deneme sınırı, kişiye göre ayırma), geçmiş, CSV yükleme, pano hesapları, ürün eşleştirme, gizli zam, nerede daha ucuzdu, liste ve bütçe ayrı testlerle korunuyor. Hesap çekirdeği (`sepet/endeks.py`) el hesabıyla doğrulanmış testlerle korunuyor: Laspeyres bağı, medyan, eksik ay taşıma, kapsama, baz değiştirme, iki baz yıllı serinin zincirlenmesi. GitHub Actions her push'ta arka uç testlerini ve ön yüz derlemesini çalıştırır.
 
 ## Proje yapısı
 
 ```
 backend/sepet/endeks.py     hesap çekirdeği (saf Python)
 backend/sepet/servis.py     veritabanı ile çekirdek arası katman
-backend/sepet/api.py        FastAPI uçları: /hesap, /fisler, /fis-yukle, /fis-oku, /fis-csv, /urunler, /endeks, /pano, /seriler
+backend/sepet/api.py        FastAPI uçları: /hesap, /fisler, /fis-yukle, /fis-oku, /fis-csv, /urunler, /endeks, /pano, /seriler,
+                            /gizli-zam, /tasarruf, /eslesmeler, /liste/oneriler, /liste/tahmin, /butce
 backend/sepet/hesap.py      hesaplar, parola özeti ve giriş anahtarları
 backend/sepet/pano.py       pano hesapları: kategori kırılımı, ürün değişimleri, aylık harcama
 backend/sepet/kategoriler.py ürün adından kategori tahmini
-backend/sepet/cli.py        komut satırı: sepet ...
+backend/sepet/eslestirme.py ürün adı ve paket boyu eşleştirme, birim fiyat
+backend/sepet/gizli_zam.py  paketi küçülen ürünler
+backend/sepet/ucuz_yer.py   zincirler ve dış fiyatlarla karşılaştırma
+backend/sepet/liste.py      alışveriş listesi önerileri ve tahmini tutar
+backend/sepet/butce.py      aylık bütçe ve ay sonu tahmini
+backend/sepet/cli.py        komut satırı: crumb ... (sepet ... da çalışır)
 backend/sepet/evds.py       TCMB EVDS istemcisi
 backend/sepet/fis_okuma/     fiş fotoğrafını hazırlama, OCR ve satır ayrıştırma
 backend/olcum/              okuma doğruluğunu ölçen sentetik fiş üreticisi
@@ -341,6 +376,7 @@ backend/sepet/modeller.py   veri modeli
 frontend/                   Next.js panel (PWA)
 frontend/public/sw.js       service worker: çevrimdışı açılış
 frontend/lib/bekleyen.ts    bağlantı yokken bekleyen fişler ve fotoğraflar
+frontend/lib/kayitli.ts     tasarruf, bütçe ve liste tahmininin telefondaki son kopyası
 docs/                       tasarım ve veri erişimi notları
 data/sablon/                boş fiş şablonu ve doldurma kılavuzu
 data/ornek/                 uydurma örnek veri
@@ -349,7 +385,7 @@ data/demo/                  gerçek açık fiş verisi (Belçika) ve Eurostat se
 
 ## Benzer çalışmalar
 
-[birtohum/sepet-enflasyonu](https://github.com/birtohum/sepet-enflasyonu) tek bir zincirin sitesindeki 83 ürünün raf fiyatını her gün toplayıp eşit ağırlıklı bir endeks çıkarıyor ve genel TÜFE ile karşılaştırıyor. Yani "markette raf fiyatları ne yaptı?" sorusunu soruyor. Sepet Takip ise "benim ödediğim fiyatlar ne yaptı?" sorusunu soruyor: veri kendi fişlerin, ağırlıklar kendi harcaman, karşılaştırma TÜİK'in gıda endeksiyle. Ana seri fişlerden geldiği için sitelerin kullanım koşullarına bağlı değil. Ek olarak ŞOK raf fiyatı ve İzmir hal fiyatı ayrı seriler halinde gösterilebilir. İki yaklaşım birbirini tamamlıyor.
+[birtohum/sepet-enflasyonu](https://github.com/birtohum/sepet-enflasyonu) tek bir zincirin sitesindeki 83 ürünün raf fiyatını her gün toplayıp eşit ağırlıklı bir endeks çıkarıyor ve genel TÜFE ile karşılaştırıyor. Yani "markette raf fiyatları ne yaptı?" sorusunu soruyor. Crumb ise "benim ödediğim fiyatlar ne yaptı?" sorusunu soruyor: veri kendi fişlerin, ağırlıklar kendi harcaman, karşılaştırma TÜİK'in gıda endeksiyle. Ana seri fişlerden geldiği için sitelerin kullanım koşullarına bağlı değil. Ek olarak ŞOK raf fiyatı ve İzmir hal fiyatı ayrı seriler halinde gösterilebilir. İki yaklaşım birbirini tamamlıyor.
 
 ## Veri kaynağı ve atıf
 
