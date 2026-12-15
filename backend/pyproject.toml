@@ -1,7 +1,7 @@
 [project]
 name = "sepet"
-version = "0.2.0"
-description = "Kişisel market sepeti enflasyonunu TÜİK gıda endeksiyle karşılaştıran takipçi"
+version = "0.4.0"
+description = "Crumb: kişisel market sepeti enflasyonunu TÜİK gıda endeksiyle karşılaştıran takipçi"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115",
@@ -22,6 +22,7 @@ tesseract = ["pytesseract>=0.3.10"]
 
 [project.scripts]
 sepet = "sepet.cli:main"
+crumb = "sepet.cli:main"
 
 [build-system]
 requires = ["setuptools>=69"]

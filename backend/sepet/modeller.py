@@ -154,3 +154,29 @@ class FiyatGozlemi(Taban):
     tarih: Mapped[date] = mapped_column(Date, primary_key=True)
     fiyat: Mapped[Decimal] = mapped_column(Numeric(12, 2))  # kaynağın gösterdiği fiyat, TL
     birim_fiyat: Mapped[Decimal] = mapped_column(Numeric(12, 4))  # TL / birim
+
+
+# --- Kişisel ayarlar: bütçe ve ürün eşleşmeleri ----------------------------
+
+
+class Butce(Taban):
+    """Kişinin aylık market bütçesi. Satır yoksa bütçe konmamıştır."""
+
+    __tablename__ = "butce"
+    __table_args__ = (CheckConstraint("aylik_sinir > 0", name="butce_pozitif"),)
+
+    kullanici_id: Mapped[int] = mapped_column(ForeignKey("kullanici.id", ondelete="CASCADE"), primary_key=True)
+    aylik_sinir: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    guncelleme: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_simdi, onupdate=_simdi)
+
+
+class UrunBagi(Taban):
+    """Kişinin bir ürününü dış kaynaktaki (ŞOK rafı, hal, Open Prices) bir ürüne elle bağlar.
+    Ad benzerliğiyle yapılan otomatik eşleşme yanlışsa düzeltmek için. `izlenen_id` boşsa
+    "bu ürünü hiçbir dış ürünle karşılaştırma" demektir."""
+
+    __tablename__ = "urun_bagi"
+
+    kullanici_id: Mapped[int] = mapped_column(ForeignKey("kullanici.id", ondelete="CASCADE"), primary_key=True)
+    urun_id: Mapped[int] = mapped_column(ForeignKey("urun.id", ondelete="CASCADE"), primary_key=True)
+    izlenen_id: Mapped[int | None] = mapped_column(ForeignKey("izlenen_urun.id", ondelete="CASCADE"))

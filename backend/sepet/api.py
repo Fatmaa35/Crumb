@@ -15,7 +15,7 @@ from .ayarlar import ayarlar
 from .modeller import Fis, Kullanici, ResmiSeri
 from .veritabani import oturum
 
-app = FastAPI(title="Sepet Takip", version="0.3.0")
+app = FastAPI(title="Crumb", version="0.4.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[k.strip() for k in ayarlar.cors_kaynaklari.split(",") if k.strip()],
@@ -344,3 +344,84 @@ def seriler(kisi: Kisi, s: Session = Depends(oturum)) -> list[dict]:
     """Raf ve hal fiyatı serileri. Kişisel endeksten ayrıdır; her biri kaynağı,
     ağırlık yöntemi ve kapsamıyla gelir. Mümkünse kişinin serisinin ilk ayı = 100."""
     return servis.dis_seriler(s, ayarlar.en_cok_tasima_ay, kullanici_id=kisi.id)
+
+
+# --- Crumb özellikleri ------------------------------------------------------
+
+
+@app.get("/gizli-zam")
+def gizli_zam(kisi: Kisi, s: Session = Depends(oturum)) -> dict:
+    """Paketi küçülüp fiyatı aynı kalan (ya da daha az düşen) ürünler, fişlerindeki paket içeriğinden."""
+    return servis.gizli_zam(s, kisi.id)
+
+
+@app.get("/tasarruf")
+def tasarruf(kisi: Kisi, gun: Annotated[int, Query(ge=7, le=400)] = 90, s: Session = Depends(oturum)) -> dict:
+    """Nerede daha ucuzdu: son `gun` gündeki alımların, kendi diğer marketlerindeki ve
+    ŞOK / Open Prices raf fiyatlarındaki karşılığı. Hal fiyatı yalnız toptan referans olarak gelir."""
+    return servis.tasarruf(s, kisi.id, gun)
+
+
+class EslesmeIstek(BaseModel):
+    urun_id: int
+    # Boş: bu ürünü hiçbir dış ürünle karşılaştırma.
+    izlenen_id: int | None = None
+
+
+@app.put("/eslesmeler", status_code=204)
+def eslesme_yaz(istek: EslesmeIstek, kisi: Kisi, s: Session = Depends(oturum)) -> Response:
+    """Bir ürünün dış ürün eşleşmesini elle düzeltir."""
+    try:
+        servis.eslesme_yaz(s, kisi.id, istek.urun_id, istek.izlenen_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    s.commit()
+    return Response(status_code=204)
+
+
+@app.delete("/eslesmeler/{urun_id}", status_code=204)
+def eslesme_sil(urun_id: int, kisi: Kisi, s: Session = Depends(oturum)) -> Response:
+    """Elle eşleşmeyi kaldırır; ürün yeniden adından otomatik eşleşir."""
+    if not servis.eslesme_sil(s, kisi.id, urun_id):
+        raise HTTPException(404, "Elle eşleşme yok.")
+    s.commit()
+    return Response(status_code=204)
+
+
+@app.get("/liste/oneriler")
+def liste_onerileri(kisi: Kisi, s: Session = Depends(oturum)) -> dict:
+    """Alma zamanı gelen ve sık alınan ürünler, her zamanki miktar ve tahmini tutarla."""
+    return servis.liste_onerileri(s, kisi.id)
+
+
+class ListeKalemi(BaseModel):
+    ad: str = Field(min_length=1, max_length=120)
+    adet: float | None = Field(default=None, gt=0, le=1000, description="Paket sayısı; boşsa her zamanki miktar")
+
+
+class ListeIstek(BaseModel):
+    kalemler: list[ListeKalemi] = Field(max_length=200)
+
+
+@app.post("/liste/tahmin")
+def liste_tahmini(istek: ListeIstek, kisi: Kisi, s: Session = Depends(oturum)) -> dict:
+    """Listenin tahmini tutarı. Liste telefonda tutulur; burada saklanmaz."""
+    return servis.liste_tahmini(s, kisi.id, [k.model_dump() for k in istek.kalemler])
+
+
+class ButceIstek(BaseModel):
+    # Boş: bütçeyi kaldır.
+    aylik_sinir: float | None = Field(default=None, gt=0, le=10_000_000)
+
+
+@app.get("/butce")
+def butce(kisi: Kisi, s: Session = Depends(oturum)) -> dict:
+    """Bu ayın harcaması, ay sonu tahmini ve (sınır konduysa) aşım uyarısı."""
+    return servis.butce_durumu(s, kisi.id)
+
+
+@app.put("/butce")
+def butce_yaz(istek: ButceIstek, kisi: Kisi, s: Session = Depends(oturum)) -> dict:
+    servis.butce_yaz(s, kisi.id, istek.aylik_sinir)
+    s.commit()
+    return servis.butce_durumu(s, kisi.id)

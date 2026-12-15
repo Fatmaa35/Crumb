@@ -25,6 +25,8 @@ class Ayarlar(BaseSettings):
     # Panelden yeni hesap açılabilsin mi. Ev halkının hesapları açıldıktan sonra false yap;
     # o zaman yeni hesap yalnız komut satırından açılır: sepet kullanici-ekle <ad>
     kayit_acik: bool = True
+    # "Bugün" bu saat diliminde hesaplanır (bütçe ve alışveriş listesi).
+    saat_dilimi: str = "Europe/Istanbul"
 
 
 ayarlar = Ayarlar()

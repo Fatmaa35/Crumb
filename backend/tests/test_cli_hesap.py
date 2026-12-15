@@ -47,3 +47,27 @@ def test_hesap_varken_sahip_belirtilmeli(vt, capsys):
     assert "zaten kayıtlı" in capsys.readouterr().out
     cli.main(["rapor", "--kullanici", "fatma"])
     assert "2026-01" in capsys.readouterr().out
+
+
+def test_butce_ve_gizli_zam_komutlari(vt, capsys, monkeypatch):
+    from datetime import date
+
+    from sepet import servis
+
+    monkeypatch.setattr(servis, "bugun", lambda: date(2026, 1, 20))
+    _, dosya = vt
+    dosya.write_text(
+        CSV + "10.01.2026;Market A;;Makarna 500 g;kg;;1;0,5;25\n15.01.2026;Market A;;Makarna 400 g;kg;;1;0,4;25\n",
+        encoding="utf-8",
+    )
+    cli.main(["kullanici-ekle", "fatma", "--parola", "parola-123"])
+    cli.main(["fis-yukle", str(dosya), "--kullanici", "fatma"])
+    capsys.readouterr()
+    cli.main(["butce", "--kullanici", "fatma", "--sinir", "80"])
+    cikti = capsys.readouterr().out
+    assert "90.00 TL harcandı, sınır 80.00 TL" in cikti and "aştın" in cikti
+    cli.main(["butce", "--kullanici", "fatma", "--kaldir"])
+    assert "sınır yok" in capsys.readouterr().out
+    cli.main(["gizli-zam", "--kullanici", "fatma"])
+    cikti = capsys.readouterr().out
+    assert "Makarna 400 g" in cikti and "500 g → 400 g" in cikti and "tek fişe dayanıyor" in cikti

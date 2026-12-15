@@ -441,3 +441,168 @@ def pano_verisi(
         "urunler": pano.urun_degisimleri(gozlemler, bilgiler),
         "uyarilar": pano.kisisel_uyarilar(len(urun_idleri), aylar, len(donem_fisleri)),
     }
+
+
+# --- Crumb özellikleri: gizli zam, nerede daha ucuz, liste, bütçe ------------
+# Hesaplar saf modüllerde (eslestirme, gizli_zam, ucuz_yer, liste, butce); burada yalnız veri okunur.
+
+
+def bugun() -> date:
+    """Kişinin saat dilimindeki bugün (sunucu UTC'de çalışsa da gece yarısı Türkiye'ye göre döner)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from .ayarlar import ayarlar
+
+    return datetime.now(ZoneInfo(ayarlar.saat_dilimi)).date()
+
+
+def alimlari_yukle(s: Session, kullanici_id: int | None, bas: date | None = None, son: date | None = None):
+    """Kişinin fiş satırları, eşleştirme katmanının anladığı biçimde (eslestirme.Alim)."""
+    from .eslestirme import Alim
+
+    q = (
+        select(Fis.id, Fis.tarih, Magaza.zincir, Urun.id, Urun.ad, Urun.birim,
+               FisSatiri.adet, FisSatiri.paket_miktari, FisSatiri.tutar)
+        .select_from(FisSatiri)
+        .join(Fis, FisSatiri.fis_id == Fis.id)
+        .join(Urun, FisSatiri.urun_id == Urun.id)
+        .outerjoin(Magaza, Fis.magaza_id == Magaza.id)
+    )
+    if kullanici_id is not None:
+        q = q.where(Fis.kullanici_id == kullanici_id)
+    if bas is not None:
+        q = q.where(Fis.tarih >= bas)
+    if son is not None:
+        q = q.where(Fis.tarih <= son)
+    return [
+        Alim(tarih=t, urun_id=uid, urun=ad, birim=birim, adet=float(adet), paket_miktari=float(paket),
+             tutar=float(tutar), zincir=zincir, fis_id=fid)
+        for fid, t, zincir, uid, ad, birim, adet, paket, tutar in s.execute(q)
+    ]
+
+
+def gizli_zam(s: Session, kullanici_id: int | None) -> dict:
+    from . import gizli_zam as gz
+
+    return gz.bul(alimlari_yukle(s, kullanici_id))
+
+
+def elle_eslesmeler(s: Session, kullanici_id: int) -> dict[int, int | None]:
+    from .modeller import UrunBagi
+
+    return {b.urun_id: b.izlenen_id for b in s.scalars(select(UrunBagi).where(UrunBagi.kullanici_id == kullanici_id))}
+
+
+def tasarruf(s: Session, kullanici_id: int | None, gun: int = 90, bugun_: date | None = None) -> dict:
+    """Nerede daha ucuzdu: son `gun` gündeki alımlar."""
+    from datetime import timedelta
+
+    from . import ucuz_yer
+
+    son = bugun_ or bugun()
+    bas = son - timedelta(days=gun)
+    alimlar = alimlari_yukle(s, kullanici_id, bas, son)
+    dis_urunler = [
+        ucuz_yer.DisUrun(u.id, u.kaynak, KAYNAKLAR[u.kaynak]["tur"], KAYNAKLAR[u.kaynak]["ad"], u.ad, u.birim)
+        for u in s.scalars(select(IzlenenUrun))
+    ]
+    gozlemler = [
+        ucuz_yer.DisGozlem(i, t, float(b))
+        for i, t, b in s.execute(
+            select(FiyatGozlemi.izlenen_id, FiyatGozlemi.tarih, FiyatGozlemi.birim_fiyat).where(
+                FiyatGozlemi.tarih >= bas - timedelta(days=ucuz_yer.DIS_PENCERE_GUN),
+                FiyatGozlemi.tarih <= son + timedelta(days=ucuz_yer.DIS_PENCERE_GUN),
+            )
+        )
+    ]
+    elle = elle_eslesmeler(s, kullanici_id) if kullanici_id is not None else {}
+    sonuc = ucuz_yer.karsilastir(alimlar, dis_urunler, gozlemler, elle)
+    sonuc["donem"] = {"bas": bas.isoformat(), "son": son.isoformat(), "gun": gun}
+    return sonuc
+
+
+def eslesme_yaz(s: Session, kullanici_id: int, urun_id: int, izlenen_id: int | None) -> None:
+    """Otomatik eşleşmeyi düzeltir. `izlenen_id` None: bu ürünü hiçbir dış ürünle karşılaştırma."""
+    from .modeller import UrunBagi
+
+    aldigi = s.scalar(
+        select(func.count()).select_from(FisSatiri).join(Fis)
+        .where(Fis.kullanici_id == kullanici_id, FisSatiri.urun_id == urun_id)
+    )
+    if not aldigi:
+        raise LookupError("Bu ürün fişlerinde yok.")
+    if izlenen_id is not None and s.get(IzlenenUrun, izlenen_id) is None:
+        raise LookupError("Dış ürün bulunamadı.")
+    s.merge(UrunBagi(kullanici_id=kullanici_id, urun_id=urun_id, izlenen_id=izlenen_id))
+    s.flush()
+
+
+def eslesme_sil(s: Session, kullanici_id: int, urun_id: int) -> bool:
+    """Elle eşleşmeyi kaldırır; ürün yeniden otomatik eşleşir."""
+    from .modeller import UrunBagi
+
+    bag = s.get(UrunBagi, (kullanici_id, urun_id))
+    if bag is None:
+        return False
+    s.delete(bag)
+    s.flush()
+    return True
+
+
+LISTE_GECMISI_GUN = 400  # öneriler için bakılan geçmiş; yıllık alımlar da görünsün
+
+
+def liste_onerileri(s: Session, kullanici_id: int | None, bugun_: date | None = None) -> dict:
+    from datetime import timedelta
+
+    from . import liste
+
+    gun = bugun_ or bugun()
+    return liste.oneriler(alimlari_yukle(s, kullanici_id, gun - timedelta(days=LISTE_GECMISI_GUN), gun), gun)
+
+
+def liste_tahmini(s: Session, kullanici_id: int | None, kalemler: list[dict], bugun_: date | None = None) -> dict:
+    from datetime import timedelta
+
+    from . import liste
+
+    gun = bugun_ or bugun()
+    return liste.tahmin(kalemler, alimlari_yukle(s, kullanici_id, gun - timedelta(days=LISTE_GECMISI_GUN), gun), gun)
+
+
+def butce_sinir(s: Session, kullanici_id: int) -> float | None:
+    from .modeller import Butce
+
+    b = s.get(Butce, kullanici_id)
+    return float(b.aylik_sinir) if b else None
+
+
+def butce_yaz(s: Session, kullanici_id: int, sinir: float | None) -> None:
+    """Aylık sınırı koyar ya da (None) kaldırır."""
+    from .modeller import Butce
+
+    b = s.get(Butce, kullanici_id)
+    if sinir is None:
+        if b is not None:
+            s.delete(b)
+    elif b is None:
+        s.add(Butce(kullanici_id=kullanici_id, aylik_sinir=round(sinir, 2)))
+    else:
+        b.aylik_sinir = round(sinir, 2)
+    s.flush()
+
+
+def butce_durumu(s: Session, kullanici_id: int, bugun_: date | None = None) -> dict:
+    from . import butce
+
+    gun = bugun_ or bugun()
+    bas = date(gun.year - 1 if gun.month <= 4 else gun.year, (gun.month - 5) % 12 + 1, 1)  # 4 ay öncesinin başı
+    q = (
+        select(Fis.tarih, func.sum(FisSatiri.tutar))
+        .join(FisSatiri)
+        .where(Fis.kullanici_id == kullanici_id, Fis.tarih >= bas, Fis.tarih <= gun)
+        .group_by(Fis.tarih)
+    )
+    harcamalar = {t: float(toplam) for t, toplam in s.execute(q)}
+    return butce.durum(butce_sinir(s, kullanici_id), gun, harcamalar)

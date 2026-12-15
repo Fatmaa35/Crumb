@@ -361,8 +361,39 @@ def demo_donustur(args) -> None:
     print(f"Kaynak: {demo.KAYNAK_ATIF}")
 
 
+def gizli_zam_yaz(args) -> None:
+    with OturumYap() as s:
+        kid = _kullanici_id(s, args.kullanici) if args.kullanici else None
+        sonuc = servis.gizli_zam(s, kid)
+    if not sonuc["olaylar"]:
+        print(f"{sonuc['incelenen_urun']} üründe paket küçülmesi bulunmadı.")
+        return
+    for o in sonuc["olaylar"]:
+        guven = "" if o["guven"] == "yuksek" else " (tek fişe dayanıyor)"
+        print(f"{o['ilk_yeni_tarih']}  {o['urun']}: {o['aciklama']}{guven}")
+    print(f"Yeni paketlerde eski birim fiyata göre fazladan ödenen: {sonuc['toplam_fazladan']:.2f} TL")
+
+
+def butce_yaz(args) -> None:
+    with OturumYap() as s:
+        kid = _kullanici_id(s, args.kullanici)
+        if kid is None:
+            raise ValueError("Bütçe kişiye özeldir; --kullanici <ad> ver.")
+        if args.kaldir:
+            servis.butce_yaz(s, kid, None)
+        elif args.sinir is not None:
+            if args.sinir <= 0:
+                raise ValueError("Sınır sıfırdan büyük olmalı.")
+            servis.butce_yaz(s, kid, args.sinir)
+        s.commit()
+        d = servis.butce_durumu(s, kid)
+    print(f"{d['ay']}: {d['harcanan']:.2f} TL harcandı" + (f", sınır {d['sinir']:.2f} TL" if d["sinir"] else ", sınır yok"))
+    if d["mesaj"]:
+        print(d["mesaj"])
+
+
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="sepet", description="Kişisel sepet enflasyonu takipçisi")
+    p = argparse.ArgumentParser(prog="sepet", description="Crumb: kişisel sepet enflasyonu takipçisi")
     alt = p.add_subparsers(required=True)
 
     alt.add_parser("veritabani-kur", help="Tabloları oluşturur").set_defaults(f=veritabani_kur)
@@ -457,6 +488,16 @@ def main(argv: list[str] | None = None) -> None:
     k.add_argument("--hane", type=int, default=2, help="Hane numarası, 1-5")
     k.add_argument("--cikti", required=True, help="Yazılacak fiş CSV dosyası")
     k.set_defaults(f=demo_donustur)
+
+    k = alt.add_parser("gizli-zam", help="Paketi küçülüp fiyatı aynı kalan ürünleri yazdırır")
+    k.add_argument("--kullanici", help="Yalnız bu kişinin fişleri (verilmezse hepsi)")
+    k.set_defaults(f=gizli_zam_yaz)
+
+    k = alt.add_parser("butce", help="Aylık bütçeyi gösterir, koyar ya da kaldırır")
+    k.add_argument("--kullanici", required=True, help="Bütçenin sahibi")
+    k.add_argument("--sinir", type=float, help="Aylık sınır, TL")
+    k.add_argument("--kaldir", action="store_true", help="Bütçeyi kaldır")
+    k.set_defaults(f=butce_yaz)
 
     args = p.parse_args(argv)
     try:
