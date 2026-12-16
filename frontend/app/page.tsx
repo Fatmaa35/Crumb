@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ApiHatasi, BaglantiYok, apiJson, oturum, type DisSeri, type Donem, type GizliZam, type KategoriSatiri, type Pano, type Tasarruf, type UrunDegisimi } from "../lib/api";
+import { useCanli } from "../lib/canli";
 import { useKayitli } from "../lib/kayitli";
 import { ayAdi, gunAdi, tl, yuzde } from "../lib/bicim";
 import BilgiBaslik from "./Bilgi";
@@ -10,6 +11,7 @@ import ButceKarti from "./Butce";
 import Cubuklar from "./Cubuklar";
 import DisSeriler from "./DisSeriler";
 import Grafik from "./Grafik";
+import { CanliRozet, Kivrim, YatayCubuklar, type CubukSatiri } from "./Gorsel";
 
 type Kayitli = { zaman: string; veri: Pano };
 
@@ -22,22 +24,26 @@ export default function PanoSayfasi() {
   const [hata, setHata] = useState<string | null>(null);
   const [seriler, setSeriler] = useState<DisSeri[]>([]);
   const [yukleniyor, setYukleniyor] = useState(true);
+  const [sayac, setSayac] = useState(0);
+  const [guncel, setGuncel] = useState<Date | null>(null);
+  useCanli(useCallback(() => setSayac((x) => x + 1), []));
 
   useEffect(() => {
     const o = oturum();
     if (!o) return;
     let iptal = false;
     setYukleniyor(true);
-    setHata(null);
     // Önce telefondaki son kopyayı göster, sonra sunucudan tazele.
     const ham = localStorage.getItem(anahtar(o.ad, donem));
     const kayitli: Kayitli | null = ham ? JSON.parse(ham) : null;
-    if (kayitli) setPano(kayitli.veri);
+    if (kayitli && sayac === 0) setPano(kayitli.veri);
     apiJson<Pano>(`/pano?donem=${donem}`)
       .then((p) => {
         if (iptal) return;
         setPano(p);
         setEski(null);
+        setHata(null);
+        setGuncel(new Date());
         localStorage.setItem(anahtar(o.ad, donem), JSON.stringify({ zaman: new Date().toISOString(), veri: p }));
       })
       .catch((h) => {
@@ -50,21 +56,27 @@ export default function PanoSayfasi() {
     return () => {
       iptal = true;
     };
-  }, [donem]);
+  }, [donem, sayac]);
 
   useEffect(() => {
     apiJson<DisSeri[]>("/seriler").then(setSeriler).catch(() => {});
   }, []);
+
+  function donemSec(d: Donem) {
+    setDonem(d);
+    setSayac(0);
+  }
 
   return (
     <>
       <div className="baslik-satiri">
         <h1>Sepetin</h1>
         <div className="secici" role="group" aria-label="Dönem">
-          <button type="button" aria-pressed={donem === "yil"} onClick={() => setDonem("yil")}>Son 12 ay</button>
-          <button type="button" aria-pressed={donem === "tum"} onClick={() => setDonem("tum")}>Tümü</button>
+          <button type="button" aria-pressed={donem === "yil"} onClick={() => donemSec("yil")}>Son 12 ay</button>
+          <button type="button" aria-pressed={donem === "tum"} onClick={() => donemSec("tum")}>Tümü</button>
         </div>
       </div>
+      {!eski && <CanliRozet guncel={guncel} />}
       {eski && (
         <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(eski)} tarihli pano gösteriliyor.</p>
       )}
@@ -155,24 +167,31 @@ function Ozet({ p }: { p: Pano }) {
 
 function PanoOzeti({ p }: { p: Pano }) {
   const d = p.donem_degisimi;
+  const kiyas: CubukSatiri[] = [];
+  if (d.kisisel_yuzde !== null) {
+    kiyas.push({ anahtar: "sen", ad: "Senin sepetin", deger: d.kisisel_yuzde, metin: yuzde(d.kisisel_yuzde, true), sinif: "kisisel" });
+  }
+  if (d.resmi_yuzde !== null) {
+    kiyas.push({ anahtar: "resmi", ad: "Resmî gıda", deger: d.resmi_yuzde, metin: yuzde(d.resmi_yuzde, true), sinif: "resmi" });
+  }
+  const harcamalar = p.aylik_harcama.map((a) => a.harcama);
   return (
     <>
       <Ozet p={p} />
-      <div className="kutucuklar">
-        <div className="kutucuk">
-          <span>Senin sepetin</span>
-          <strong>{yuzde(d.kisisel_yuzde, true)}</strong>
-          <small>{ayAdi(d.bas_ay, true)} → {ayAdi(d.son_ay, true)}</small>
-        </div>
-        <div className="kutucuk">
-          <span>Resmî gıda</span>
-          <strong>{yuzde(d.resmi_yuzde, true)}</strong>
-          <small>{p.resmi_ad ?? "veri yok"}</small>
-        </div>
+      <div className="pano-ust">
+        {kiyas.length > 0 && (
+          <div className="kutucuk">
+            <span>Fiyat değişimi · {ayAdi(d.bas_ay, true)} → {ayAdi(d.son_ay, true)}</span>
+            <YatayCubuklar satirlar={kiyas} etiket="Senin sepetin ile resmî gıda fiyatlarının değişimi" />
+          </div>
+        )}
         <div className="kutucuk">
           <span>Harcama</span>
-          <strong>{tl(p.ozet.harcama, false)}</strong>
-          <small>{p.ozet.fis_sayisi} fiş, {p.ozet.urun_sayisi} ürün</small>
+          <div className="kutucuk-satir">
+            <strong>{tl(p.ozet.harcama, false)}</strong>
+            <Kivrim degerler={harcamalar} etiket="Aylık harcamanın gidişi" />
+          </div>
+          <small>{p.ozet.fis_sayisi} fiş</small>
         </div>
       </div>
 
@@ -232,15 +251,12 @@ function PanoIcerik({ p }: { p: Pano }) {
       <section>
         <BilgiBaslik baslik="En çok değişen ürünler">
           Değişim, ürünün ilk ve son alındığı ayın birim fiyatından hesaplanır. {p.urunler.toplam_urun} üründen{" "}
-          {p.urunler.karsilastirilabilir_urun} tanesi en az iki ayda alınmış.
+          {p.urunler.karsilastirilabilir_urun} tanesi en az iki ayda alınmış. Fiyatlar için satıra dokun.
         </BilgiBaslik>
         {p.urunler.karsilastirilabilir_urun === 0 ? (
           <p className="not">Bir ürünü en az iki farklı ayda alınca burada görünür.</p>
         ) : (
-          <div className="iki-sutun">
-            <UrunListesi baslik="En çok pahalananlar" urunler={p.urunler.artanlar} />
-            <UrunListesi baslik="En az artanlar" urunler={p.urunler.dusenler} />
-          </div>
+          <UrunDegisimleri urunler={[...p.urunler.artanlar, ...p.urunler.dusenler]} />
         )}
       </section>
     </>
@@ -249,59 +265,53 @@ function PanoIcerik({ p }: { p: Pano }) {
 
 function Kategoriler({ satirlar }: { satirlar: KategoriSatiri[] }) {
   const tahminli = satirlar.some((k) => k.tahmini_urun_sayisi > 0);
-  const enCokPay = Math.max(...satirlar.map((k) => k.pay), 0.0001);
+  const cubuklar: CubukSatiri[] = satirlar.map((k) => ({
+    anahtar: k.kategori,
+    ad: (
+      <span className="kategori-baslik">
+        {k.kategori}
+        <Kivrim degerler={k.seri.map((s) => s.endeks)} sinif={egilim(k.degisim_yuzde)} />
+      </span>
+    ),
+    alt: k.uyari ?? undefined,
+    deger: k.pay,
+    metin: `%${Math.round(k.pay * 100)}`,
+    ipucu: [
+      tl(k.harcama, false),
+      `${k.urun_sayisi} ürün`,
+      k.degisim_yuzde !== null ? `fiyatı ${yuzde(k.degisim_yuzde, true)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
   return (
     <section>
-      {tahminli ? (
-        <BilgiBaslik baslik="Harcaman nereye gidiyor">
-          Kategorisi girilmemiş ürünlerin kategorisi adından tahmin edildi. Fiş şablonunda kategori sütununu doldurursan o kullanılır.
-        </BilgiBaslik>
-      ) : (
-        <h2>Harcaman nereye gidiyor</h2>
-      )}
-      <ul className="kategoriler">
-        {satirlar.map((k) => (
-          <li key={k.kategori}>
-            <div className="kategori-ust">
-              <span className="kategori-ad">{k.kategori}</span>
-              <span className="kategori-tutar">{tl(k.harcama, false)} · %{Math.round(k.pay * 100)}</span>
-            </div>
-            <div className="pay-cubugu" aria-hidden="true">
-              <span style={{ width: `${(k.pay / enCokPay) * 100}%` }} />
-            </div>
-            <div className="kategori-alt not">
-              {k.urun_sayisi} ürün
-              {k.degisim_yuzde !== null && <> · {yuzde(k.degisim_yuzde, true)}</>}
-              {k.uyari && <> · {k.uyari}</>}
-            </div>
-          </li>
-        ))}
-      </ul>
+      <BilgiBaslik baslik="Harcaman nereye gidiyor">
+        Çubuk harcamadaki payı, yanındaki çizgi o kategorinin fiyat gidişini gösterir. Ayrıntı için satıra dokun.
+        {tahminli && " Kategorisi girilmemiş ürünlerin kategorisi adından tahmin edildi."}
+      </BilgiBaslik>
+      <YatayCubuklar satirlar={cubuklar} etiket="Kategorilerin harcamadaki payı" />
     </section>
   );
 }
 
-function UrunListesi({ baslik, urunler }: { baslik: string; urunler: UrunDegisimi[] }) {
-  return (
-    <div>
-      <h3>{baslik}</h3>
-      {urunler.length === 0 ? (
-        <p className="not">Yok.</p>
-      ) : (
-        <ol className="urun-listesi">
-          {urunler.map((u) => (
-            <li key={u.urun}>
-              <div>
-                <span className="urun-ad">{u.urun}</span>
-                <span className="not" title={`${ayAdi(u.ilk_ay)} – ${ayAdi(u.son_ay)}`}>
-                  {tl(u.ilk_birim_fiyat)} → {tl(u.son_birim_fiyat)} / {u.birim}
-                </span>
-              </div>
-              <strong className={u.degisim_yuzde > 0 ? "artis" : "dusus"}>{yuzde(u.degisim_yuzde, true)}</strong>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
+function egilim(v: number | null): string {
+  if (v === null || Math.abs(v) < 0.5) return "kisisel";
+  return v > 0 ? "artis" : "dusus";
+}
+
+function UrunDegisimleri({ urunler }: { urunler: UrunDegisimi[] }) {
+  // Artanlar ve en az artanlar listesi aynı ürünü içerebilir; bir kez göster.
+  const tekil = [...new Map(urunler.map((u) => [`${u.urun}|${u.birim}`, u])).values()].sort(
+    (a, b) => b.degisim_yuzde - a.degisim_yuzde,
   );
+  const satirlar: CubukSatiri[] = tekil.map((u) => ({
+    anahtar: `${u.urun}|${u.birim}`,
+    ad: u.urun,
+    deger: u.degisim_yuzde,
+    metin: yuzde(u.degisim_yuzde, true),
+    sinif: u.degisim_yuzde > 0 ? "artis" : u.degisim_yuzde < 0 ? "dusus" : "soluk",
+    ipucu: `${tl(u.ilk_birim_fiyat)} → ${tl(u.son_birim_fiyat)} / ${u.birim} · ${ayAdi(u.ilk_ay, true)} – ${ayAdi(u.son_ay, true)}`,
+  }));
+  return <YatayCubuklar satirlar={satirlar} etiket="Ürün fiyatlarının değişimi" />;
 }

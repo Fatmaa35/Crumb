@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ApiHatasi, BaglantiYok, apiJson, jsonGonder, type Butce } from "../lib/api";
 import { ayAdi, sayi, tl } from "../lib/bicim";
 import { kaydet, useKayitli } from "../lib/kayitli";
+import { Halka, type Ton } from "./Gorsel";
 
 export function butceDuyur(b: Butce) {
   kaydet("/butce", b);
@@ -76,29 +77,45 @@ export default function ButceKarti() {
     );
   }
 
-  const pay = Math.min(b.harcanan / b.sinir, 1);
-  const tahminPay = b.ay_sonu_tahmini !== null ? Math.min(b.ay_sonu_tahmini / b.sinir, 1) : 0;
+  const oran = b.harcanan / b.sinir;
+  const tahminOran = b.ay_sonu_tahmini !== null ? b.ay_sonu_tahmini / b.sinir : null;
+  const ton: Ton = b.seviye === "asildi" || b.seviye === "asacak" ? "tehlike" : b.seviye === "dikkat" ? "dikkat" : "tamam";
+  const durum = { iyi: "Yolunda", dikkat: "Dikkat", asacak: "Aşabilir", asildi: "Aşıldı", sinir_yok: "" }[b.seviye];
   return (
     <section className={`butce ${b.seviye}`}>
       <div className="baslik-satiri">
         <h2>{ayAdi(b.ay)} bütçesi</h2>
         {!duzenle && <button type="button" className="bag" onClick={ac}>Değiştir</button>}
       </div>
-      <div className="kategori-ust">
-        <span>{tl(b.harcanan, false)} / {tl(b.sinir, false)}</span>
-        <span className="kategori-tutar">%{Math.round((b.harcanan / b.sinir) * 100)}</span>
+      <div className="butce-govde">
+        <Halka
+          oran={oran}
+          tahmin={tahminOran}
+          ton={ton}
+          ust={`%${Math.round(oran * 100)}`}
+          alt={durum}
+          etiket={`Sınırın yüzde ${Math.round(oran * 100)} kadarı harcandı${tahminOran !== null ? `, ay sonu tahmini yüzde ${Math.round(tahminOran * 100)}` : ""}. ${durum}.`}
+        />
+        <div className="butce-bilgi">
+          <div>
+            <strong>{tl(b.harcanan, false)}</strong>
+            <span> / {tl(b.sinir, false)}</span>
+          </div>
+          {b.gunluk_kalan !== null && b.gunluk_kalan > 0 && (
+            <div className="butce-gunluk">
+              Günde en çok <strong>{tl(b.gunluk_kalan, false)}</strong>
+            </div>
+          )}
+          {b.mesaj && <p className="not">{b.mesaj}</p>}
+          {tahminOran !== null && tahminOran > oran && (
+            <p className="lejant">
+              <span><i className="nokta-ornek" />Harcanan</span>
+              <span><i className="nokta-ornek soluk" />Ay sonu tahmini</span>
+            </p>
+          )}
+          {eski && <p className="not">Çevrimdışı, kayıtlı durum.</p>}
+        </div>
       </div>
-      <div className="pay-cubugu" role="img" aria-label={`Sınırın yüzde ${Math.round(pay * 100)} kadarı harcandı`}>
-        {tahminPay > pay && <span className="tahmin" style={{ width: `${tahminPay * 100}%` }} />}
-        <span style={{ width: `${pay * 100}%`, position: "relative" }} />
-      </div>
-      {b.mesaj && <p>{b.mesaj}</p>}
-      {(b.gunluk_kalan !== null && b.gunluk_kalan > 0) || eski ? (
-        <p className="not">
-          {b.gunluk_kalan !== null && b.gunluk_kalan > 0 ? `Sınırda kalmak için günde en çok ${tl(b.gunluk_kalan, false)}.` : ""}
-          {eski ? " Sunucuya ulaşılamadı, kayıtlı durum gösteriliyor." : ""}
-        </p>
-      ) : null}
       {duzenle && form}
       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
     </section>
