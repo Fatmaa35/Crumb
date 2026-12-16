@@ -3,9 +3,9 @@ from collections import defaultdict, deque
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -22,6 +22,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+
+@app.exception_handler(Exception)
+async def beklenmeyen_hata(istek: Request, hata: Exception) -> JSONResponse:
+    """Beklenmeyen bir hata düz metin yerine JSON döner. Böylece panel bunu "sunucuya ulaşılamadı"
+    sanmaz, hatanın adını gösterir. Ayrıntısı (traceback) yine arka ucun penceresine yazılır."""
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Sunucuda beklenmeyen hata ({type(hata).__name__}). Ayrıntı arka uç penceresinde."},
+    )
+
 
 EN_BUYUK_FOTOGRAF = 15 * 1024 * 1024
 EN_BUYUK_CSV = 5 * 1024 * 1024

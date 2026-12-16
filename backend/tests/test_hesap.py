@@ -119,3 +119,19 @@ def test_suresi_gecmis_anahtar_kabul_edilmez(istemci_ve_oturum):
 def test_ikinci_istemci_yardimcisi(istemci_ve_oturum):
     b = giris_yapmis_istemci("ikinci")
     assert b.get("/hesap/ben").json()["ad"] == "ikinci"
+
+
+def test_beklenmeyen_hata_json_doner():
+    """Çöken bir istek düz metin 500 değil JSON döner; panel bunu bağlantı kopukluğu sanmaz."""
+
+    @app.get("/_deneme-cokus")
+    def cokus():
+        raise RuntimeError("deneme")
+
+    try:
+        yanit = TestClient(app, raise_server_exceptions=False).get("/_deneme-cokus")
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", None) != "/_deneme-cokus"]
+    assert yanit.status_code == 500
+    assert yanit.headers["content-type"].startswith("application/json")
+    assert "RuntimeError" in yanit.json()["detail"]

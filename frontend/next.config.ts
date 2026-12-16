@@ -6,7 +6,9 @@ const API_URL = process.env.API_URL ?? "http://localhost:8000";
 const ayar: NextConfig = {
   // `next dev` her açılışta AGENTS.md üretmesin.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  // Fiş okuma yavaş bir bilgisayarda 30 saniyeyi geçebilir; vekil o sürede vazgeçip
+  // "sunucuya ulaşılamadı" gösteriyordu. Okumaya 3 dakikaya kadar izin ver.
+  experimental: { agentUpgrade: false, proxyTimeout: 180_000 },
   async rewrites() {
     return [{ source: "/api/:yol*", destination: `${API_URL}/:yol*` }];
   },
