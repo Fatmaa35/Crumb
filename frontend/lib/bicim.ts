@@ -42,3 +42,19 @@ export function bugun(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+/** '2026-12-01' -> 'bugün', 'dün', '15 gün önce' (yerel saatle). */
+export function gunOnce(tarih: string): string {
+  const [yil, a, g] = tarih.slice(0, 10).split("-").map(Number);
+  const fark = Math.round((Date.parse(bugun()) - Date.UTC(yil, a - 1, g)) / 86_400_000);
+  if (fark <= 0) return "bugün";
+  if (fark === 1) return "dün";
+  return `${fark} gün önce`;
+}
+
+/** Kaydetmeyi engelleyen eksikleri kısa tutar: ilk ikisi ve kalanların sayısı. */
+export function eksikMetni(hatalar: string[]): string {
+  const ilk = hatalar.slice(0, 2).join("; ");
+  const kalan = hatalar.length - 2;
+  return `Kaydetmeden önce: ${ilk}${kalan > 0 ? ` ve ${kalan} eksik daha` : ""}.`;
+}

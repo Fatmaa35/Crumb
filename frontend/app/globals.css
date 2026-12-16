@@ -104,7 +104,7 @@ p.veri-uyarisi { padding-left: 12px; }
 .kutucuk span { font-size: 13px; color: var(--ikincil); }
 .kutucuk strong { font-size: 1.8rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .kutucuk small { font-size: 12px; color: var(--ikincil); }
-.ilk-adimlar .kartlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0; }
+.kartlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0; }
 .kart { display: grid; gap: 4px; padding: 16px; background: var(--yuzey); border: 1px solid var(--cizgi); border-radius: 12px; color: var(--metin); text-decoration: none; }
 .kart span { font-size: 14px; color: var(--ikincil); }
 .kart:hover { border-color: var(--vurgu); }
@@ -231,3 +231,13 @@ p.veri-uyarisi { padding-left: 12px; }
 .serit.tehlike-serit { background: var(--uyari-zemin); color: var(--tehlike); }
 .serit button { margin-left: 8px; }
 .kart strong.sayi { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+
+/* Sade görünüm: açıklamalar istenince açılır */
+.bilgi-dugme { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 8px; padding: 0; vertical-align: 2px; border-radius: 50%; font-size: 12px; font-weight: 600; font-style: italic; font-family: Georgia, serif; line-height: 1; color: var(--ikincil); background: transparent; border: 1px solid var(--cizgi); }
+.bilgi-dugme[aria-expanded="true"] { color: var(--vurgu); border-color: var(--vurgu); }
+.bilgi-metni { margin: -6px 0 12px; padding: 8px 12px; font-size: 13px; color: var(--ikincil); background: var(--izgara); border-radius: 8px; }
+.bilgi-metni[hidden] { display: none; }
+.ozet-cumle strong { font-weight: 700; }
+.dis-seriler, .dosya-islemleri { margin-top: 2rem; padding: 10px 14px; background: var(--yuzey); border: 1px solid var(--cizgi); border-radius: 12px; }
+.dis-seriler > summary, .dosya-islemleri > summary { font-weight: 600; }
+.dosya-islemleri h3 { margin-bottom: 4px; }
