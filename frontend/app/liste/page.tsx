@@ -127,6 +127,14 @@ export default function ListeSayfasi() {
 
       {kalemler && kalemler.length > 0 && (
         <section>
+          <div className="liste-ilerleme" role="img" aria-label={`${kalemler.length} üründen ${alinanSayi} tanesi alındı`}>
+            <span>
+              Alınan <strong>{alinanSayi}</strong> / {kalemler.length}
+            </span>
+            <span className="pay-cubugu">
+              <span style={{ width: `${(alinanSayi / kalemler.length) * 100}%` }} />
+            </span>
+          </div>
           <ul className="liste">
             {kalemler.map((k) => {
               const t = k.alindi ? undefined : tahminHaritasi.get(anahtarAd(k.ad));
@@ -241,18 +249,34 @@ function Oneriler({ v, listede, ekle }: { v: ListeOnerileri; listede: Set<string
   );
 }
 
+function gunFarki(tarih: string): number {
+  const [y, a, g] = tarih.slice(0, 10).split("-").map(Number);
+  const b = new Date();
+  return Math.max(0, Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(y, a - 1, g)) / 86_400_000));
+}
+
 function OneriListesi({ liste, listede, ekle }: { liste: ListeOnerisi[]; listede: Set<string>; ekle: (ad: string, adet: number | null) => void }) {
   return (
     <ul className="urun-listesi">
       {liste.map((o) => {
         const var_ = listede.has(anahtarAd(o.urun));
         const adet = o.her_zamanki_adet >= 1 ? Math.round(o.her_zamanki_adet) : null;
+        const gecen = gunFarki(o.son_alim);
+        const aralik = Math.max(1, Math.round(o.aralik_gun));
+        const doluluk = Math.min(gecen / aralik, 1);
         return (
           <li key={`${o.urun}-${o.birim}`}>
-            <div>
+            <div className="oneri-govde">
               <span className="urun-ad">{o.urun}</span>
+              <span
+                className={`zaman-cubugu ${o.durum}`}
+                role="img"
+                aria-label={`Genelde ${aralik} günde bir alıyorsun, son alımdan bu yana ${gecen} gün geçti`}
+              >
+                <span style={{ width: `${Math.max(doluluk * 100, 4)}%` }} />
+              </span>
               <span className="not">
-                {Math.round(o.aralik_gun)} günde bir · son {gunOnce(o.son_alim)} · ~{tl(o.tahmini_tutar)}
+                her {aralik} günde · son {gunOnce(o.son_alim)} · ~{tl(o.tahmini_tutar, false)}
               </span>
             </div>
             <button type="button" className="bag" disabled={var_} onClick={() => ekle(o.urun, adet)}>

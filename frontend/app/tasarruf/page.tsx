@@ -8,6 +8,7 @@ import { ApiHatasi, BaglantiYok, api, jsonGonder, type Eslesme, type GizliZam, t
 import { gunAdi, tl, yuzde } from "../../lib/bicim";
 import { useKayitli } from "../../lib/kayitli";
 import BilgiBaslik from "../Bilgi";
+import { CanliRozet, YatayCubuklar } from "../Gorsel";
 
 const DONEMLER = [
   { gun: 30, ad: "30 gün" },
@@ -25,6 +26,7 @@ export default function TasarrufSayfasi() {
     <>
       <div className="baslik-satiri">
         <h1>Tasarruf</h1>
+        {!eski && <CanliRozet guncel={tas.guncel ?? zam.guncel} />}
       </div>
       {eski && <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(eski)} tarihli sonuçlar gösteriliyor.</p>}
 
@@ -89,20 +91,23 @@ function GizliZamlar({ v }: { v: GizliZam }) {
 }
 
 function Olay({ o }: { o: GizliZamOlayi }) {
+  const yeni = Math.max(100 - o.kuculme_yuzde, 2);
   return (
-    <li className="olay">
+    <li className="olay" title={`${tl(o.eski_paket_fiyati)} → ${tl(o.yeni_paket_fiyati)} · ${gunAdi(o.ilk_yeni_tarih)}${o.zincirler.length > 0 ? ` · ${o.zincirler.join(", ")}` : ""}`}>
       <div className="olay-ust">
         <span className="urun-ad">{o.urun}</span>
         <span className={`etiket ${o.tur === "gizli" ? "uyari-etiket" : ""}`}>{o.tur === "gizli" ? "Gizli zam" : "Kısmen gizli"}</span>
       </div>
+      <div className="paket-kiyas" role="img" aria-label={`Paket ${o.eski_miktar_metni} iken ${o.yeni_miktar_metni} oldu`}>
+        <span>{o.eski_miktar_metni}</span>
+        <span className="paket-iz"><i className="eski" style={{ width: "100%" }} /></span>
+        <span>{o.yeni_miktar_metni}</span>
+        <span className="paket-iz"><i className="yeni" style={{ width: `${yeni}%` }} /></span>
+      </div>
       <p>
-        {o.eski_miktar_metni} → {o.yeni_miktar_metni}, {tl(o.eski_paket_fiyati)} → {tl(o.yeni_paket_fiyati)}. Birim fiyat{" "}
-        <strong>{yuzde(o.birim_fiyat_degisim_yuzde, true)}</strong>
-        {o.fazladan_odenen > 0 ? `, fazladan ${tl(o.fazladan_odenen)}` : ""}.
-      </p>
-      <p className="not">
-        {gunAdi(o.ilk_yeni_tarih)}{o.zincirler.length > 0 ? ` · ${o.zincirler.join(", ")}` : ""}
-        {o.guven === "dusuk" ? " · Az alım var, kesin değil." : ""}
+        Birim fiyat <strong>{yuzde(o.birim_fiyat_degisim_yuzde, true)}</strong>
+        {o.fazladan_odenen > 0 && <> · fazladan <strong>{tl(o.fazladan_odenen, false)}</strong></>}
+        {o.guven === "dusuk" && <span className="not"> · az alım, kesin değil</span>}
       </p>
     </li>
   );
@@ -139,40 +144,32 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
         <p className="not">Aynı ürünü iki farklı zincirden almadın ya da fark çok küçük.</p>
       ) : (
         <>
-          <ol className="urun-listesi">
-            {k.urunler.map((u) => (
-              <li key={`${u.urun}-${u.birim}`}>
-                <div>
-                  <span className="urun-ad">{u.urun}</span>
-                  <span className="not">
-                    En ucuz {u.en_ucuz_zincir} · {u.son_fiyatlar.map((f) => `${f.zincir} ${tl(f.birim_fiyat)}/${u.birim}`).join(", ")}
-                  </span>
-                </div>
-                <strong>{tl(u.olasi_tasarruf)}</strong>
-              </li>
-            ))}
-          </ol>
+          <YatayCubuklar
+            etiket="Ürün başına olası tasarruf"
+            satirlar={k.urunler.map((u) => ({
+              anahtar: `${u.urun}-${u.birim}`,
+              ad: u.urun,
+              alt: `En ucuz ${u.en_ucuz_zincir}`,
+              deger: u.olasi_tasarruf,
+              metin: tl(u.olasi_tasarruf, false),
+              ipucu: u.son_fiyatlar.map((f) => `${f.zincir} ${tl(f.birim_fiyat)}/${u.birim}`).join(" · "),
+            }))}
+          />
           {k.zincirler.length > 1 && (
-            <details>
-              <summary>Zincirlere göre</summary>
-              <div className="tablo-kap">
-                <table>
-                  <thead>
-                    <tr><th>Zincir</th><th>Alım</th><th>Daha pahalı</th><th>Fark</th></tr>
-                  </thead>
-                  <tbody>
-                    {k.zincirler.map((z) => (
-                      <tr key={z.zincir}>
-                        <td>{z.zincir}</td>
-                        <td>{z.alim}</td>
-                        <td>{z.pahali_alim}</td>
-                        <td>{tl(z.tasarruf)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </details>
+            <>
+              <h3>Zincirlere göre fark</h3>
+              <YatayCubuklar
+                etiket="Zincirlere göre daha pahalıya ödenen tutar"
+                satirlar={k.zincirler.map((z) => ({
+                  anahtar: z.zincir,
+                  ad: z.zincir,
+                  alt: `${z.alim} alımın ${z.pahali_alim} tanesi daha pahalı`,
+                  deger: z.tasarruf,
+                  metin: tl(z.tasarruf, false),
+                  sinif: z.tasarruf > 0 ? "artis" : "soluk",
+                }))}
+              />
+            </>
           )}
         </>
       )}
@@ -181,19 +178,17 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
       {d.raf.length === 0 ? (
         <p className="not">Aldığın ürünlerle eşleşen güncel raf fiyatı yok.</p>
       ) : (
-        <ol className="urun-listesi">
-          {d.raf.map((r) => (
-            <li key={`${r.urun}-${r.dis_ad}`}>
-              <div>
-                <span className="urun-ad">{r.urun}</span>
-                <span className="not">
-                  Sen {tl(r.son_alim.birim_fiyat)}/{r.birim} · {r.kaynak} rafı {tl(r.son_dis.birim_fiyat)}/{r.birim}
-                </span>
-              </div>
-              <strong>{r.tasarruf > 0 ? tl(r.tasarruf) : "Fark yok"}</strong>
-            </li>
-          ))}
-        </ol>
+        <YatayCubuklar
+          etiket="Raf fiyatına göre olası tasarruf"
+          satirlar={d.raf.map((r) => ({
+            anahtar: `${r.urun}-${r.dis_ad}`,
+            ad: r.urun,
+            deger: r.tasarruf,
+            metin: r.tasarruf > 0 ? tl(r.tasarruf, false) : "Fark yok",
+            sinif: r.tasarruf > 0 ? "kisisel" : "soluk",
+            ipucu: `Sen ${tl(r.son_alim.birim_fiyat)}/${r.birim} · ${r.kaynak} rafı ${tl(r.son_dis.birim_fiyat)}/${r.birim}`,
+          }))}
+        />
       )}
 
       {d.hal.length > 0 && (
@@ -202,19 +197,17 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
             Hal fiyatı toptan fiyattır, markette o fiyata alınamaz. Bu yüzden tasarrufa katılmaz; yalnız ödediğin fiyatın kaç
             katı olduğunu gösterir.
           </BilgiBaslik>
-          <ol className="urun-listesi">
-            {d.hal.map((h) => (
-              <li key={`${h.urun}-${h.dis_ad}`}>
-                <div>
-                  <span className="urun-ad">{h.urun}</span>
-                  <span className="not">
-                    Sen {tl(h.son_alim.birim_fiyat)}/{h.birim} · hal {tl(h.son_hal.birim_fiyat)}/{h.birim}
-                  </span>
-                </div>
-                <strong>{h.kat.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} kat</strong>
-              </li>
-            ))}
-          </ol>
+          <YatayCubuklar
+            etiket="Ödediğin fiyat hal fiyatının kaç katı"
+            satirlar={d.hal.map((h) => ({
+              anahtar: `${h.urun}-${h.dis_ad}`,
+              ad: h.urun,
+              deger: h.kat,
+              metin: `${h.kat.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} kat`,
+              sinif: "soluk",
+              ipucu: `Sen ${tl(h.son_alim.birim_fiyat)}/${h.birim} · hal ${tl(h.son_hal.birim_fiyat)}/${h.birim}`,
+            }))}
+          />
         </>
       )}
 
