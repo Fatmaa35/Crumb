@@ -5,8 +5,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ApiHatasi, BaglantiYok, apiJson, jsonGonder, oturum, type ListeOnerileri, type ListeOnerisi, type ListeTahmini, type ListeTahminKalemi } from "../../lib/api";
-import { gunAdi, sayi, tl } from "../../lib/bicim";
+import { gunAdi, gunOnce, sayi, tl } from "../../lib/bicim";
 import { kaydet, kayitliOku, useKayitli } from "../../lib/kayitli";
+import BilgiBaslik from "../Bilgi";
 
 type Kalem = { id: string; ad: string; adet: number | null; alindi: boolean };
 
@@ -122,7 +123,7 @@ export default function ListeSayfasi() {
         </button>
       </form>
 
-      {kalemler && kalemler.length === 0 && <p className="not">Liste boş. Aşağıdaki önerilerden ekleyebilir ya da kendin yazabilirsin.</p>}
+      {kalemler && kalemler.length === 0 && <p className="not">Liste boş.</p>}
 
       {kalemler && kalemler.length > 0 && (
         <section>
@@ -161,8 +162,10 @@ export default function ListeSayfasi() {
       )}
 
       <section>
-        <h2>Öneriler</h2>
-        {oneri.eski && <p className="serit cevrimdisi">Sunucuya ulaşılamadı. {gunAdi(oneri.eski)} tarihli öneriler gösteriliyor.</p>}
+        <BilgiBaslik baslik="Öneriler">
+          Bir ürünü genelde kaç günde bir aldığına bakılır. {oneri.veri?.not}
+        </BilgiBaslik>
+        {oneri.eski && <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(oneri.eski)} tarihli öneriler gösteriliyor.</p>}
         {oneri.hata && <p className="veri-uyarisi" role="alert">{oneri.hata}</p>}
         {!oneri.veri && oneri.yukleniyor && <p className="not">Yükleniyor…</p>}
         {oneri.veri && <Oneriler v={oneri.veri} listede={listedekiler} ekle={ekle} />}
@@ -172,15 +175,14 @@ export default function ListeSayfasi() {
 }
 
 function KalemNotu({ t }: { t: ListeTahminKalemi }) {
-  if (!t.eslesen) return <span className="not">Fişlerinde bulunamadı, tutara katılmadı.</span>;
-  const parcalar = [t.eslesen !== t.ad ? t.eslesen : null, t.miktar_metni, t.son_zincir ? `son ${t.son_zincir}` : null].filter(Boolean);
-  return (
-    <span className="not">
-      {parcalar.join(" · ")}
-      {t.fiyat_eski && t.fiyat_tarihi ? ` · fiyat ${gunAdi(t.fiyat_tarihi)} tarihli` : ""}
-      {t.en_ucuz_zincir && t.en_ucuz_tutar != null ? ` · ${t.en_ucuz_zincir}'de ${tl(t.en_ucuz_tutar)}` : ""}
-    </span>
-  );
+  if (!t.eslesen) return <span className="not">Fişlerinde yok</span>;
+  const parcalar = [
+    t.eslesen !== t.ad ? t.eslesen : null,
+    t.en_ucuz_zincir && t.en_ucuz_tutar != null ? `${t.en_ucuz_zincir}'de ${tl(t.en_ucuz_tutar)}` : null,
+    t.fiyat_eski && t.fiyat_tarihi ? `fiyat ${gunAdi(t.fiyat_tarihi)} tarihli` : null,
+  ].filter(Boolean);
+  if (parcalar.length === 0) return null;
+  return <span className="not">{parcalar.join(" · ")}</span>;
 }
 
 function Toplam({ t, bos, eski, hata }: { t: ListeTahmini | null; bos: boolean; eski: boolean; hata: string | null }) {
@@ -193,21 +195,24 @@ function Toplam({ t, bos, eski, hata }: { t: ListeTahmini | null; bos: boolean; 
         <span>Tahmini tutar</span>
         <strong>{tl(t.toplam)}</strong>
       </div>
-      {t.en_ucuzla_toplam < t.toplam - 0.5 && (
-        <p className="not">Her ürünü son 60 günde en ucuz aldığın yerden alsan yaklaşık {tl(t.en_ucuzla_toplam)}.</p>
+      {t.en_ucuzla_toplam < t.toplam - 0.5 && <p className="not">En ucuz aldığın yerlerden: {tl(t.en_ucuzla_toplam)}</p>}
+      {(t.bilinmeyen > 0 || t.eski_fiyatli > 0 || eski) && (
+        <p className="not">
+          {[
+            t.bilinmeyen > 0 ? `${t.bilinmeyen} ürün tutara katılmadı` : null,
+            t.eski_fiyatli > 0 ? `${t.eski_fiyatli} ürünün fiyatı 60 günden eski` : null,
+            eski ? "çevrimdışı, son hesaplanan tutar" : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
       )}
-      <p className="not">
-        Son ödediğin fiyatlarla hesaplandı.
-        {t.bilinmeyen > 0 ? ` ${t.bilinmeyen} ürün fişlerinde yok, tutara katılmadı.` : ""}
-        {t.eski_fiyatli > 0 ? ` ${t.eski_fiyatli} ürünün fiyatı 60 günden eski.` : ""}
-        {eski ? " Sunucuya ulaşılamadığı için son hesaplanan tutar gösteriliyor." : ""}
-      </p>
     </div>
   );
 }
 
 function Oneriler({ v, listede, ekle }: { v: ListeOnerileri; listede: Set<string>; ekle: (ad: string, adet: number | null) => void }) {
-  if (v.sik_alinan.length === 0) return <p className="not">{v.not}</p>;
+  if (v.sik_alinan.length === 0) return <p className="not">Bir ürünü en az iki farklı günde alınca öneriler burada çıkar.</p>;
   const sik = v.sik_alinan.filter((o) => o.durum === "sonra").slice(0, 10);
   return (
     <>
@@ -215,10 +220,10 @@ function Oneriler({ v, listede, ekle }: { v: ListeOnerileri; listede: Set<string
         <>
           <h3>Alma zamanı gelenler</h3>
           <OneriListesi liste={v.zamani_gelen} listede={listede} ekle={ekle} />
-          <p className="not">Hepsi yaklaşık {tl(v.tahmini_toplam)}.</p>
+          <p className="not">Hepsi yaklaşık {tl(v.tahmini_toplam)}</p>
         </>
       ) : (
-        <p className="not">Şu an alma zamanı gelen bir ürün yok.</p>
+        <p className="not">Alma zamanı gelen ürün yok.</p>
       )}
       {v.yakinda.length > 0 && (
         <>
@@ -232,7 +237,6 @@ function Oneriler({ v, listede, ekle }: { v: ListeOnerileri; listede: Set<string
           <OneriListesi liste={sik} listede={listede} ekle={ekle} />
         </details>
       )}
-      <p className="not">{v.not}</p>
     </>
   );
 }
@@ -248,8 +252,7 @@ function OneriListesi({ liste, listede, ekle }: { liste: ListeOnerisi[]; listede
             <div>
               <span className="urun-ad">{o.urun}</span>
               <span className="not">
-                Genelde {Math.round(o.aralik_gun)} günde bir, son {gunAdi(o.son_alim)}. Her seferinde {o.her_zamanki_miktar_metni}, yaklaşık {tl(o.tahmini_tutar)}.
-                {o.en_ucuz ? ` ${o.en_ucuz.zincir}'de ${tl(o.en_ucuz.tahmini_tutar)}.` : ""}
+                {Math.round(o.aralik_gun)} günde bir · son {gunOnce(o.son_alim)} · ~{tl(o.tahmini_tutar)}
               </span>
             </div>
             <button type="button" className="bag" disabled={var_} onClick={() => ekle(o.urun, adet)}>
