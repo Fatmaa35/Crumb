@@ -57,7 +57,7 @@ export default function Ust() {
       if (!oturum() || !navigator.onLine) return;
       const s = await bekleyenleriGonder().catch(() => null);
       if (s && s.gonderilen + s.zatenVar > 0 && !iptal) {
-        setBildirim(`${s.gonderilen} bekleyen fiş kaydedildi.${s.zatenVar ? ` ${s.zatenVar} tanesi zaten kayıtlıydı.` : ""}`);
+        setBildirim(`${s.gonderilen} bekleyen fiş kaydedildi.${s.zatenVar ? ` ${s.zatenVar} tanesi zaten vardı.` : ""}`);
       }
       say();
     }
@@ -144,12 +144,12 @@ export default function Ust() {
       </header>
       {!cevrimici && (
         <p className="serit cevrimdisi" role="status">
-          Çevrimdışısın. Girdiğin fişler telefonda bekler, bağlantı gelince kendiliğinden gönderilir.
+          Çevrimdışısın. Fişlerin telefonda bekler, bağlantı gelince gönderilir.
         </p>
       )}
       {cevrimici && bekleyen > 0 && gezinme && (
         <p className="serit" role="status">
-          Telefonda gönderilmeyi bekleyen {bekleyen} kayıt var. <Link href="/gecmis#bekleyenler">Gör</Link>
+          {bekleyen} kayıt gönderilmeyi bekliyor. <Link href="/gecmis#bekleyenler">Gör</Link>
         </p>
       )}
       {gezinme && butce && (butce.seviye === "asildi" || butce.seviye === "asacak") && butceKapali !== bugun() && butce.mesaj && (

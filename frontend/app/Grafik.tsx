@@ -106,7 +106,6 @@ export default function Grafik({ aylar, resmiAd }: { aylar: EndeksAy[]; resmiAd:
           </div>
         )}
       </div>
-      <figcaption className="not">İlk ay = 100. 110, fiyatların ilk aya göre %10 yüksek olduğu demek.</figcaption>
     </figure>
   );
 }

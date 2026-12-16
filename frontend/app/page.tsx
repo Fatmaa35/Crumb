@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ApiHatasi, BaglantiYok, apiJson, oturum, type DisSeri, type Donem, type GizliZam, type KategoriSatiri, type Pano, type Tasarruf, type UrunDegisimi } from "../lib/api";
 import { useKayitli } from "../lib/kayitli";
 import { ayAdi, gunAdi, tl, yuzde } from "../lib/bicim";
+import BilgiBaslik from "./Bilgi";
 import ButceKarti from "./Butce";
 import Cubuklar from "./Cubuklar";
 import DisSeriler from "./DisSeriler";
@@ -65,15 +66,20 @@ export default function PanoSayfasi() {
         </div>
       </div>
       {eski && (
-        <p className="serit cevrimdisi">Sunucuya ulaşılamadı. {gunAdi(eski)} tarihli kayıtlı pano gösteriliyor.</p>
+        <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(eski)} tarihli pano gösteriliyor.</p>
       )}
       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
       {!pano && yukleniyor && <p className="not">Yükleniyor…</p>}
       {pano && pano.ozet.toplam_fis_sayisi === 0 && <IlkAdimlar />}
-      {pano && pano.ozet.toplam_fis_sayisi > 0 && <ButceKarti />}
-      {pano && pano.ozet.toplam_fis_sayisi > 0 && <TasarrufKartlari />}
-      {pano && pano.ozet.toplam_fis_sayisi > 0 && <PanoIcerik p={pano} />}
-      {pano && pano.ozet.toplam_fis_sayisi > 0 && <DisSeriler seriler={seriler} />}
+      {pano && pano.ozet.toplam_fis_sayisi > 0 && (
+        <>
+          <PanoOzeti p={pano} />
+          <ButceKarti />
+          <TasarrufKartlari />
+          <PanoIcerik p={pano} />
+          <DisSeriler seriler={seriler} />
+        </>
+      )}
     </>
   );
 }
@@ -83,51 +89,43 @@ function TasarrufKartlari() {
   const tas = useKayitli<Tasarruf>("/tasarruf?gun=90").veri;
   if (!zam && !tas) return null;
   return (
-    <section className="ilk-adimlar">
-      <div className="kartlar">
-        {zam && (
-          <Link href="/tasarruf#gizli-zam" className="kart">
-            <span>Gizli zam</span>
-            <strong className="sayi">{zam.olaylar.length === 0 ? "Bulunmadı" : `${zam.olaylar.length} üründe paket küçüldü`}</strong>
-            <span>{zam.olaylar.length === 0 ? `${zam.incelenen_urun} ürün incelendi.` : `Yeni boylarla fazladan ${tl(zam.toplam_fazladan, false)} ödedin.`}</span>
-          </Link>
-        )}
-        {tas && (
-          <Link href="/tasarruf#ucuz-yer" className="kart">
-            <span>Son 3 ayda daha ucuz yer</span>
-            <strong className="sayi">{tl(tas.toplam_tasarruf, false)}</strong>
-            <span>Aynı ürünleri en ucuz gördüğün yerden alsaydın kalacak fark.</span>
-          </Link>
-        )}
-        <Link href="/liste" className="kart">
-          <span>Alışveriş listesi</span>
-          <strong className="sayi">Listeye geç</strong>
-          <span>Alma zamanı gelenler ve tahmini tutar.</span>
+    <div className="kartlar">
+      {zam && (
+        <Link href="/tasarruf#gizli-zam" className="kart">
+          <span>Gizli zam</span>
+          <strong className="sayi">{zam.olaylar.length === 0 ? "Yok" : `${zam.olaylar.length} ürün`}</strong>
+          {zam.olaylar.length > 0 && <span>Fazladan {tl(zam.toplam_fazladan, false)}</span>}
         </Link>
-      </div>
-    </section>
+      )}
+      {tas && (
+        <Link href="/tasarruf#ucuz-yer" className="kart">
+          <span>Daha ucuz yerden alsaydın (3 ay)</span>
+          <strong className="sayi">{tl(tas.toplam_tasarruf, false)}</strong>
+        </Link>
+      )}
+    </div>
   );
 }
 
 function IlkAdimlar() {
   return (
     <section className="ilk-adimlar">
-      <p>Henüz fişin yok. Pano, girdiğin fişlerden senin sepetinin ne kadar pahalandığını hesaplar.</p>
+      <p>İlk fişini ekle, sepetinin ne kadar pahalandığını burada gör.</p>
       <div className="kartlar">
         <Link href="/fis-oku" className="kart">
           <strong>Fiş okut</strong>
-          <span>Telefonla fişin fotoğrafını çek, satırları kontrol et, kaydet.</span>
+          <span>Fotoğrafını çek</span>
         </Link>
         <Link href="/fis-ekle" className="kart">
           <strong>Elle ekle</strong>
-          <span>Fiş yanında değilse ürün ve tutarı yaz.</span>
+          <span>Ürün ve tutarı yaz</span>
         </Link>
         <Link href="/gecmis#yukle" className="kart">
           <strong>Toplu yükle</strong>
-          <span>Excel'de doldurduğun fiş şablonunu (CSV) yükle.</span>
+          <span>Excel şablonuyla</span>
         </Link>
       </div>
-      <p className="not">Anlamlı bir sonuç için en az 3 ay, ayda birkaç fiş gerekir.</p>
+      <p className="not">Net bir sonuç için birkaç aylık fiş gerekir.</p>
     </section>
   );
 }
@@ -135,25 +133,27 @@ function IlkAdimlar() {
 function Ozet({ p }: { p: Pano }) {
   const d = p.donem_degisimi;
   if (d.kisisel_yuzde === null) {
-    return <p className="ozet-cumle">Değişimi görmek için en az iki ayın fişi gerekiyor. Şu an {ayAdi(d.bas_ay)} var.</p>;
+    return <p className="ozet-cumle">Değişim için en az iki ayın fişi gerekiyor. Şu an yalnız {ayAdi(d.bas_ay)} var.</p>;
   }
-  const sen = `${ayAdi(d.bas_ay)} ile ${ayAdi(d.son_ay)} arasında senin sepetin ${yuzde(Math.abs(d.kisisel_yuzde))} ${d.kisisel_yuzde >= 0 ? "pahalandı" : "ucuzladı"}`;
-  if (d.resmi_yuzde === null) return <p className="ozet-cumle">{sen}. Aynı dönem için resmî gıda verisi yok.</p>;
+  const sen = (
+    <>
+      Sepetin <strong>{yuzde(Math.abs(d.kisisel_yuzde))} {d.kisisel_yuzde >= 0 ? "pahalandı" : "ucuzladı"}</strong>
+    </>
+  );
+  if (d.resmi_yuzde === null) return <p className="ozet-cumle">{sen}.</p>;
   const fark = d.kisisel_yuzde - d.resmi_yuzde;
   const kiyas =
     Math.abs(fark) < 1
-      ? "resmî gıda enflasyonuyla hemen hemen aynı"
-      : fark > 0
-        ? `resmî gıda enflasyonundan ${yuzde(Math.abs(fark))} puan fazla`
-        : `resmî gıda enflasyonundan ${yuzde(Math.abs(fark))} puan az`;
+      ? "resmî gıdayla hemen hemen aynı"
+      : `resmî gıdadan ${yuzde(Math.abs(fark))} puan ${fark > 0 ? "fazla" : "az"}`;
   return (
     <p className="ozet-cumle">
-      {sen}; bu, {kiyas} (resmî: {yuzde(d.resmi_yuzde)}).
+      {sen}, {kiyas}.
     </p>
   );
 }
 
-function PanoIcerik({ p }: { p: Pano }) {
+function PanoOzeti({ p }: { p: Pano }) {
   const d = p.donem_degisimi;
   return (
     <>
@@ -181,10 +181,19 @@ function PanoIcerik({ p }: { p: Pano }) {
           {p.uyarilar.map((u) => <li key={u}>{u}</li>)}
         </ul>
       )}
+    </>
+  );
+}
 
+function PanoIcerik({ p }: { p: Pano }) {
+  return (
+    <>
       {p.aylar.length > 0 && (
         <section>
-          <h2>Fiyatlar zamanla</h2>
+          <BilgiBaslik baslik="Fiyatlar zamanla">
+            İlk ay = 100. 110, fiyatların ilk aya göre %10 yüksek olduğu demek. Kapsama, o ay fiyatı bilinen ürünlerin
+            harcamadaki payıdır; düşükse o ayın sonucu daha az güvenilir.
+          </BilgiBaslik>
           <Grafik aylar={p.aylar} resmiAd={p.resmi_ad} />
           <details>
             <summary>Ay ay tablo</summary>
@@ -209,7 +218,6 @@ function PanoIcerik({ p }: { p: Pano }) {
                 </tbody>
               </table>
             </div>
-            <p className="not">Kapsama: o ay fiyatı bilinen ürünlerin harcamadaki payı. Düşükse o ayın sonucu daha az güvenilir.</p>
           </details>
         </section>
       )}
@@ -222,20 +230,17 @@ function PanoIcerik({ p }: { p: Pano }) {
       {p.kategoriler.length > 0 && <Kategoriler satirlar={p.kategoriler} />}
 
       <section>
-        <h2>En çok değişen ürünler</h2>
+        <BilgiBaslik baslik="En çok değişen ürünler">
+          Değişim, ürünün ilk ve son alındığı ayın birim fiyatından hesaplanır. {p.urunler.toplam_urun} üründen{" "}
+          {p.urunler.karsilastirilabilir_urun} tanesi en az iki ayda alınmış.
+        </BilgiBaslik>
         {p.urunler.karsilastirilabilir_urun === 0 ? (
-          <p className="not">Bir ürünün değişimi için o ürünü en az iki farklı ayda almış olman gerekiyor.</p>
+          <p className="not">Bir ürünü en az iki farklı ayda alınca burada görünür.</p>
         ) : (
-          <>
-            <p className="not">
-              {p.urunler.toplam_urun} üründen {p.urunler.karsilastirilabilir_urun} tanesi en az iki ayda alınmış. Değişim, ilk ve son
-              alındığı ayın birim fiyatından.
-            </p>
-            <div className="iki-sutun">
-              <UrunListesi baslik="En çok pahalananlar" urunler={p.urunler.artanlar} />
-              <UrunListesi baslik="Ucuzlayanlar ya da en az artanlar" urunler={p.urunler.dusenler} />
-            </div>
-          </>
+          <div className="iki-sutun">
+            <UrunListesi baslik="En çok pahalananlar" urunler={p.urunler.artanlar} />
+            <UrunListesi baslik="En az artanlar" urunler={p.urunler.dusenler} />
+          </div>
         )}
       </section>
     </>
@@ -247,7 +252,13 @@ function Kategoriler({ satirlar }: { satirlar: KategoriSatiri[] }) {
   const enCokPay = Math.max(...satirlar.map((k) => k.pay), 0.0001);
   return (
     <section>
-      <h2>Harcaman nereye gidiyor</h2>
+      {tahminli ? (
+        <BilgiBaslik baslik="Harcaman nereye gidiyor">
+          Kategorisi girilmemiş ürünlerin kategorisi adından tahmin edildi. Fiş şablonunda kategori sütununu doldurursan o kullanılır.
+        </BilgiBaslik>
+      ) : (
+        <h2>Harcaman nereye gidiyor</h2>
+      )}
       <ul className="kategoriler">
         {satirlar.map((k) => (
           <li key={k.kategori}>
@@ -259,17 +270,13 @@ function Kategoriler({ satirlar }: { satirlar: KategoriSatiri[] }) {
               <span style={{ width: `${(k.pay / enCokPay) * 100}%` }} />
             </div>
             <div className="kategori-alt not">
-              {k.degisim_yuzde === null ? (k.uyari ?? "Değişim yok.") : <>Dönemde {yuzde(k.degisim_yuzde, true)}{k.uyari ? `. ${k.uyari}` : ""}</>}
-              {" · "}{k.urun_sayisi} ürün
+              {k.urun_sayisi} ürün
+              {k.degisim_yuzde !== null && <> · {yuzde(k.degisim_yuzde, true)}</>}
+              {k.uyari && <> · {k.uyari}</>}
             </div>
           </li>
         ))}
       </ul>
-      {tahminli && (
-        <p className="not">
-          Kategorisi girilmemiş ürünler adından tahmin edildi. Fiş şablonunda kategori sütununu doldurursan tahmin yerine o kullanılır.
-        </p>
-      )}
     </section>
   );
 }
@@ -286,8 +293,8 @@ function UrunListesi({ baslik, urunler }: { baslik: string; urunler: UrunDegisim
             <li key={u.urun}>
               <div>
                 <span className="urun-ad">{u.urun}</span>
-                <span className="not">
-                  {tl(u.ilk_birim_fiyat)} → {tl(u.son_birim_fiyat)} / {u.birim} · {ayAdi(u.ilk_ay, true)}–{ayAdi(u.son_ay, true)}
+                <span className="not" title={`${ayAdi(u.ilk_ay)} – ${ayAdi(u.son_ay)}`}>
+                  {tl(u.ilk_birim_fiyat)} → {tl(u.son_birim_fiyat)} / {u.birim}
                 </span>
               </div>
               <strong className={u.degisim_yuzde > 0 ? "artis" : "dusus"}>{yuzde(u.degisim_yuzde, true)}</strong>
