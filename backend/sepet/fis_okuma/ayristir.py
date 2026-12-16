@@ -32,22 +32,27 @@ _FIYAT_SONDA = re.compile(_FIYAT + r"\s*$")
 # KDV oranı: %01, %1, %10, %20. OCR '%' işaretini '4', 'X' ya da '°' okuyabilir; bu yüzden yalnız '%' ile kabul edilir.
 _KDV = re.compile(
     r"(?:\s[%X°#]\s?(?:0[18]|1[08]?|20|[18])"
-    # OCR '%' işaretini 4, 6, 8, $ ya da & okuyabilir ('401', '620'); bu yalnız ayrı bir sütun
+    # Gerçek fişlerde '%' sık sık küçük x, z ya da Z okunur ('x08', 'Z08'); bunlar iki haneli
+    # oranla birlikte kabul edilir.
+    r"|\s[xzZ](?:0[18]|1[08]|20)"
+    # OCR '%' işaretini 2, 4, 6, 8, $ ya da & okuyabilir ('401', '620', '208'); bu yalnız ayrı bir sütun
     # olarak (iki boşlukla) duruyorsa KDV sayılır, ürün adındaki sayılarla karışmasın diye.
-    r"|\s{2,}[%$&468°#X]?(?:0[18]|1[08]|20))\s*$"
+    r"|\s{2,}[%$&2468°#xXzZ]?(?:0[18]|1[08]|20))[.,。]?\s*$"
 )
-_KDV_ORTA = re.compile(r"\s%\s?\d{1,2}(?!\d)|\s{2,}[%$&468°#X]?(?:0[18]|1[08]|20)(?=\s{2,})")
+_KDV_ORTA = re.compile(r"\s%\s?\d{1,2}(?!\d)|\s{2,}[%$&2468°#xXzZ]?(?:0[18]|1[08]|20)(?=\s{2,})")
 _MIKTAR = re.compile(
-    r"^\s*(?P<miktar>\d+(?:[.,]\d{1,3})?)\s*(?P<birim>ADET|AD|KG|KİLO|GR|G|LT|L)?\.?\s*[xX*×]\s*"
-    r"[*]?\s*(?P<birim_fiyat>\d{1,3}(?:[.\s]\d{3})*[,']\s?\d{2}|\d+[.,']\s?\d{2})\s*$",
+    # Birim OCR'da bozulabilir: KG → K6, KC, KÇ. Bazı kasalar birim fiyatın sonuna TL basar.
+    r"^\s*(?P<miktar>\d+(?:[.,]\d{1,3})?)\s*(?P<birim>ADET|AD|KG|K6|KC|KÇ|KİLO|GR|G|LT|L)?\.?\s*[xX*×]\s*"
+    r"[*]?\s*(?P<birim_fiyat>\d{1,3}(?:[.\s]\d{3})*[,']\s?\d{2}|\d+[.,']\s?\d{2})\s*(?:TL|T1|TI|₺)?\.?\s*$",
     re.IGNORECASE,
 )
 _TARIH = re.compile(r"(?<!\d)(\d{2})\s?[./-]\s?(\d{2})\s?[./-]\s?(\d{4})(?!\d)")
 
 # Ürün bölgesini bitiren satırlar. 'TOPLAM' tek başına; 'TOPKDV' ve 'ARA TOPLAM' de bitirir.
 # Bu desenler _anahtar() ile katlanmış metne uygulanır (yalnız ASCII büyük harf).
-_BITIS = re.compile(r"^\s*(TOP\s?KDV|ARA\s?TOPLAM|TOPLAM|KDV\b|NAKIT|KREDI|PARA\s?UST)")
-_TOPLAM = re.compile(r"^\s*TOPLAM\b")
+# OCR 'TOPLAM'ı 'TOPLM' ya da 'TOPLAN' okuyabilir.
+_BITIS = re.compile(r"^\s*(TOP\s?KDV|ARA\s?TOPL\s?A?[MN]|TOPL\s?A?[MN]\b|KDV\b|NAKIT|KREDI|PARA\s?UST)")
+_TOPLAM = re.compile(r"^\s*TOPL\s?A?[MN]\b")
 _INDIRIM = re.compile(r"INDIRIM|IND\.|KAMPANYA|ISKONTO")
 # Ürün satırı olmayan, fiyat taşıyabilen başlık satırları.
 _ATLA = re.compile(r"FIS\s?NO|SAAT|TARIH|V\.?\s?D\b|VERGI|MERSIS|TEL\b|Z\s?NO|EKU")
@@ -64,7 +69,7 @@ _PAKET = re.compile(
     r"(?<![\d,.])(?P<sayi>\d+(?:[.,]\d+)?)\s*(?P<birim>KG|GR|G|GRAM|LT|L|LİTRE|LITRE|ML|CL|CC)(?![A-ZÇĞİÖŞÜ])",
     re.IGNORECASE,
 )
-_ADETLI = re.compile(r"(?<!\d)(?P<sayi>\d{1,3})\s*['’`]?\s*(?:L[İIUÜ]|ADET|AD)(?![A-ZÇĞİÖŞÜ])", re.IGNORECASE)
+_ADETLI = re.compile(r"(?<!\d)(?P<sayi>\d{1,3})\s*['’`]?\s*(?:L[İIUÜO0]|ADET|AD)(?![A-ZÇĞİÖŞÜ])", re.IGNORECASE)
 _PAKET_CARPAN = {"kg": ("kg", 1.0), "gr": ("kg", 0.001), "g": ("kg", 0.001), "gram": ("kg", 0.001),
                  "lt": ("l", 1.0), "l": ("l", 1.0), "litre": ("l", 1.0), "ml": ("l", 0.001),
                  "cl": ("l", 0.01), "cc": ("l", 0.001)}
@@ -129,7 +134,9 @@ def _duzelt_rakamlar(metin: str) -> str:
     """Fiyat ve miktar bölgesindeki tipik OCR karışıklıkları: O→0, l/I→1, S→5 (yalnız rakam bağlamında)."""
     def degistir(m: re.Match) -> str:
         return m.group(0).translate(str.maketrans({"O": "0", "o": "0", "l": "1", "I": "1", "S": "5", "B": "8"}))
-    return re.sub(r"(?<=[\d*,.])[OolISB](?=[\d,.])|(?<=[*])[OolISB]|[OolISB](?=,\d{2}\s*$)", degistir, metin)
+    metin = re.sub(r"(?<=[\d*,.])[OolISB](?=[\d,.])|(?<=[*])[OolISB]|[OolISB](?=,\d{2}\s*$)", degistir, metin)
+    # Satır sonundaki yıldızlı fiyatta virgül '/' okunabilir: '*1/80' → '*1,80'.
+    return re.sub(r"(?<=[*+#])(\d{1,4})/(\d{2})\s*$", r"\1,\2", metin)
 
 
 # Çok dilli OCR modeli Türkçede olmayan benzer harfler okuyabilir: Ğ yerine Č, Ş yerine Š gibi.
@@ -142,6 +149,10 @@ def ad_duzelt(ad: str) -> str:
     """Ürün adındaki OCR harf hatalarını düzeltir. Fişler büyük harfle basılır; büyük harfli bir
     kelimenin içine karışan küçük harfler Türkçe kurala göre büyütülür ('TEREYAğI' → 'TEREYAĞI')."""
     ad = ad.translate(_TURKCE_HARF)
+    # Paket boyutundaki 1 rakamı I ya da l okunabilir: 'SUT ILT' → 'SUT 1LT'.
+    ad = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü\d])[Il](?=(?:LT|L|KG|GR|G|ML)(?![A-Za-zÇĞİÖŞÜçğıöşü]))", "1", ad)
+    # Satır başındaki tek başına dikey çizgi benzeri karakter kenar gürültüsüdür ('I SUT 1LT').
+    ad = re.sub(r"^[Il|!¦]\s+(?=\S)", "", ad)
     kelimeler = []
     for k in ad.split(" "):
         harfler = [c for c in k if c.isalpha()]
@@ -173,35 +184,64 @@ def paket_tahmin(ad: str) -> tuple[str, float] | None:
     return None
 
 
+# Şirket unvanları: OCR boşlukları yutsa da ('SOKMARKETLERTIC') unvanın başı tanınır.
+_UNVANLAR = {"SOKMARKET": "ŞOK", "BIMBIRLESIK": "BİM", "YENIMAGAZACILIK": "A101", "MIGROSTICARET": "Migros"}
+
+
 def _zincir_bul(bas_satirlar: list[str]) -> str | None:
     for satir in bas_satirlar:
         sade = _sade(satir)
+        bitisik = re.sub(r"[^A-Z0-9]", "", sade)
+        for unvan, ad in _UNVANLAR.items():
+            if unvan in bitisik:
+                return ad
         for anahtar, ad in ZINCIRLER.items():
             if re.search(rf"(?<![A-Z]){anahtar}(?![A-Z])", sade):
                 return ad
     return None
 
 
+# OCR tarih ayracını ('/') sık sık 1, 7, l ya da I okur: '27/07/2024' → '2710712024'.
+# Bu biçim barkodla karışmasın diye yalnız TARİH yazan satırda aranır.
+_TARIH_BITISIK = re.compile(r"(?<!\d)(\d{2})[17lI|](\d{2})[17lI|](\d{4})(?!\d)")
+
+
 def _tarih_bul(satirlar: list[str]) -> date | None:
+    def gecerli(g: str, a: str, y: str) -> date | None:
+        try:
+            d = date(int(y), int(a), int(g))
+        except ValueError:
+            return None
+        return d if 2000 <= d.year <= 2100 else None
+
     for satir in satirlar:
         for g, a, y in _TARIH.findall(satir):
-            try:
-                return date(int(y), int(a), int(g))
-            except ValueError:
-                continue
+            if d := gecerli(g, a, y):
+                return d
+    for satir in satirlar:
+        if "TARIH" in _anahtar(satir):
+            for g, a, y in _TARIH_BITISIK.findall(re.sub(r"\s", "", satir)):
+                if d := gecerli(g, a, y):
+                    return d
     return None
+
+
+def _miktar_birimi(m: re.Match) -> str:
+    """Miktar satırındaki birim, OCR bozukları düzeltilmiş: 'K6' ve 'KÇ' → 'kg'."""
+    birim = _sade(m.group("birim") or "").lower()
+    return "kg" if birim in ("k6", "kc") else birim
 
 
 def _miktar_tutari(m: re.Match) -> float:
     miktar = sayi(m.group("miktar"))
-    if _sade(m.group("birim") or "").lower() in ("gr", "g"):
+    if _miktar_birimi(m) in ("gr", "g"):
         miktar /= 1000
     return round(miktar * sayi(m.group("birim_fiyat")), 2)
 
 
 def _uygula_miktar(satir: OkunanSatir, m: re.Match) -> None:
     miktar = sayi(m.group("miktar"))
-    birim = _sade(m.group("birim") or "").lower()
+    birim = _miktar_birimi(m)
     birim_fiyat = sayi(m.group("birim_fiyat"))
     satir.miktar_okundu = True
     if birim in ("kg", "kilo", "gr", "g"):
@@ -220,6 +260,32 @@ def _uygula_miktar(satir: OkunanSatir, m: re.Match) -> None:
         satir.guven = min(satir.guven, 0.5)
 
 
+def _toplam_bul(son: list[str]) -> float | None:
+    """Fişin sonundan TOPLAM tutarını bulur. Bazı fişlerde etiketler (TOPKDV, TOPLAM) alt alta, tutarlar
+    da ayrı bir sütunda onların altında okunur; o durumda etiket ve tutarlar sırayla eşlenir."""
+    for i, s in enumerate(son):
+        if not _TOPLAM.match(_anahtar(s)):
+            continue
+        f = _fiyat_ayir(s)
+        if f:
+            return f[1]
+        # tutarsız etiket: kendisinden önceki tutarsız etiketler ve ardından gelen yalnız tutar satırları
+        j = i
+        while j > 0 and _BITIS.match(_anahtar(son[j - 1])) and not _fiyat_ayir(son[j - 1]):
+            j -= 1
+        etiket_sayisi = i - j + 1
+        k = i + 1
+        while k < len(son) and _BITIS.match(_anahtar(son[k])) and not _fiyat_ayir(son[k]):
+            k += 1
+        tutarlar = []
+        while k < len(son) and (f := _fiyat_ayir(son[k])) and not re.search(r"[A-Za-z]{2}", f[0]):
+            tutarlar.append(f[1])
+            k += 1
+        if len(tutarlar) >= etiket_sayisi:
+            return tutarlar[etiket_sayisi - 1]
+    return None
+
+
 def ayristir(satirlar: list[str], guvenler: list[float] | None = None) -> OkunanFis:
     """OCR satırlarından fişi çıkarır. `guvenler` her satır için 0-1 OCR güvenidir (varsa)."""
     guvenler = guvenler or [1.0] * len(satirlar)
@@ -227,11 +293,15 @@ def ayristir(satirlar: list[str], guvenler: list[float] | None = None) -> Okunan
 
     fis = OkunanFis(satirlar=[])
     fis.tarih = _tarih_bul([s for s, _ in temiz])
-    fis.zincir = _zincir_bul([s for s, _ in temiz[:6]])
+    fis.zincir = _zincir_bul([s for s, _ in temiz[:8]])
 
-    # Ürün bölgesi: tarih satırından (yoksa ilk fiyatlı satırdan) bitiş satırına kadar.
+    # Ürün bölgesi: tarih ya da fiş no satırından bitiş satırına (TOPKDV, TOPLAM...) kadar.
+    # Fişin altına kart slibi eklenmişse orada da tarih geçer; bu yüzden yalnız ilk toplam
+    # satırından önceki tarih satırlarına bakılır.
+    ilk_toplam = next((i for i, (s, _) in enumerate(temiz)
+                       if re.match(r"^\s*(TOP\s?KDV|TOPL\s?A?[MN]\b)", _anahtar(s))), len(temiz))
     bas = 0
-    for i, (s, _) in enumerate(temiz):
+    for i, (s, _) in enumerate(temiz[:ilk_toplam]):
         if _TARIH.search(s) or re.search(r"FIS\s?NO", _anahtar(s)):
             bas = i + 1
     bitis = len(temiz)
@@ -239,12 +309,7 @@ def ayristir(satirlar: list[str], guvenler: list[float] | None = None) -> Okunan
         if _BITIS.match(_anahtar(temiz[i][0])):
             bitis = i
             break
-    for s, _ in temiz[bitis:]:
-        if _TOPLAM.match(_anahtar(s)):
-            f = _fiyat_ayir(s)
-            if f:
-                fis.toplam = f[1]
-                break
+    fis.toplam = _toplam_bul([s for s, _ in temiz[bitis:]])
 
     # 1. geçiş: satırları türlerine ayır.
     ogeler: list[tuple] = []  # ("M", eşleşme, beklenen tutar) | ("U", satır, fiyatı okundu mu) | ("I", indirim)
