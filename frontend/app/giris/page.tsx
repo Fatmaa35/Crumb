@@ -38,7 +38,7 @@ function GirisFormu() {
     <section className="giris">
       <h1>{kip === "giris" ? "Giriş yap" : "Hesap aç"}</h1>
       <p className="not">
-        Fişlerin ve panon yalnız senin hesabında görünür. Hesap bu bilgisayardaki sunucuda tutulur; e-posta istemez.
+        Fişlerin yalnız senin hesabında görünür. E-posta gerekmez.
       </p>
       <form onSubmit={gonder}>
         <label>
@@ -64,7 +64,7 @@ function GirisFormu() {
             minLength={kip === "kayit" ? 8 : 1}
           />
         </label>
-        {kip === "kayit" && <p className="not">Ad 3-40 karakter: harf, rakam, nokta, tire, alt çizgi. Parola en az 8 karakter.</p>}
+        {kip === "kayit" && <p className="not">Ad 3-40 karakter (harf, rakam, . - _). Parola en az 8 karakter.</p>}
         {hata && (
           <p className="veri-uyarisi" role="alert">
             {hata}

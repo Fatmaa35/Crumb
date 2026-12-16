@@ -64,12 +64,11 @@ export default function GecmisSayfasi() {
   return (
     <>
       <h1>Geçmiş</h1>
-      <p className="not">Girdiğin bütün fişler. Yalnız sen görürsün. Yanlış girdiğin bir fişi silip yeniden ekleyebilirsin.</p>
       <Bekleyenler yenile={() => getir(0)} />
       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
       {toplam === 0 && (
         <p>
-          Henüz fiş yok. <Link href="/fis-oku">Fiş okut</Link>, <Link href="/fis-ekle">elle ekle</Link> ya da aşağıdan CSV yükle.
+          Henüz fiş yok. <Link href="/fis-oku">Fiş okut</Link> ya da <Link href="/fis-ekle">elle ekle</Link>.
         </p>
       )}
       {gruplar.map((g) => (
@@ -107,7 +106,7 @@ export default function GecmisSayfasi() {
                   </table>
                   <div className="dugmeler">
                     <span className="not">
-                      {f.satir_sayisi} satır, {KAYNAK[f.kaynak]} ile girildi.
+                      {f.satir_sayisi} satır · {KAYNAK[f.kaynak]}
                     </span>
                     <button type="button" className="tehlike" onClick={() => fisiSil(f)}>Fişi sil</button>
                   </div>
@@ -122,8 +121,7 @@ export default function GecmisSayfasi() {
           {yukleniyor ? "Yükleniyor…" : `Daha eski fişler (${toplam - fisler.length})`}
         </button>
       )}
-      <DisaAktar />
-      <CsvYukle yuklendi={() => getir(0)} />
+      <DosyaIslemleri bos={toplam === 0} yuklendi={() => getir(0)} />
     </>
   );
 }
@@ -149,15 +147,14 @@ function Bekleyenler({ yenile }: { yenile: () => void }) {
   async function simdiGonder() {
     setMesaj(null);
     const s = await bekleyenleriGonder();
-    if (s.baglantiYok) setMesaj("Sunucuya hâlâ ulaşılamıyor. Fişler telefonda beklemeye devam ediyor.");
+    if (s.baglantiYok) setMesaj("Sunucuya hâlâ ulaşılamıyor. Fişler telefonda bekliyor.");
     else setMesaj(`${s.gonderilen} fiş kaydedildi${s.zatenVar ? `, ${s.zatenVar} tanesi zaten kayıtlıydı` : ""}${s.hatali ? `, ${s.hatali} tanesinde sorun var` : ""}.`);
     if (s.gonderilen) yenile();
   }
 
   return (
     <section id="bekleyenler" className="bekleyenler">
-      <h2>Telefonda bekleyenler</h2>
-      <p className="not">Bunlar henüz sunucuya ulaşmadı. Bağlantı gelince kendiliğinden gönderilir.</p>
+      <h2>Gönderilmeyi bekleyenler</h2>
       {fisler.length > 0 && (
         <ul className="fis-listesi">
           {fisler.map((b) => (
@@ -178,7 +175,7 @@ function Bekleyenler({ yenile }: { yenile: () => void }) {
       )}
       {fotolar.length > 0 && (
         <p>
-          Okunmayı bekleyen {fotolar.length} fotoğraf var. <Link href="/fis-oku">Fiş okut sayfasında</Link> okutabilirsin.
+          {fotolar.length} fotoğraf okunmayı bekliyor. <Link href="/fis-oku">Okut</Link>
         </p>
       )}
       {fisler.length > 0 && (
@@ -186,6 +183,25 @@ function Bekleyenler({ yenile }: { yenile: () => void }) {
       )}
       {mesaj && <p className="not" role="status">{mesaj}</p>}
     </section>
+  );
+}
+
+/** Yedek alma ve CSV'den toplu yükleme. Seyrek kullanıldığı için kapalı gelir; fiş yoksa ya da
+ *  bağlantı #yukle ile gelindiyse açık gelir. */
+function DosyaIslemleri({ bos, yuklendi }: { bos: boolean; yuklendi: () => void }) {
+  const [acik, setAcik] = useState(false);
+  const kutu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const isaretli = window.location.hash === "#yukle";
+    if (bos || isaretli) setAcik(true);
+    if (isaretli) requestAnimationFrame(() => kutu.current?.scrollIntoView());
+  }, [bos]);
+  return (
+    <details ref={kutu} id="yukle" className="dosya-islemleri" open={acik} onToggle={(e) => setAcik(e.currentTarget.open)}>
+      <summary>Yedek al ve toplu yükle</summary>
+      <DisaAktar />
+      <CsvYukle yuklendi={yuklendi} />
+    </details>
   );
 }
 
@@ -208,8 +224,8 @@ function DisaAktar() {
   }
   return (
     <section>
-      <h2>Yedek al</h2>
-      <p className="not">Bütün fişlerin, Excel'de açılan ve yeniden yüklenebilen tek bir CSV dosyası olarak iner.</p>
+      <h3>Yedek al</h3>
+      <p className="not">Bütün fişlerin tek bir CSV dosyası olarak iner.</p>
       <button type="button" onClick={indir}>CSV indir</button>
       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
     </section>
@@ -249,11 +265,10 @@ function CsvYukle({ yuklendi }: { yuklendi: () => void }) {
   }
 
   return (
-    <section id="yukle">
-      <h2>CSV'den toplu yükle</h2>
+    <section>
+      <h3>CSV'den toplu yükle</h3>
       <p className="not">
-        <a href="/fis_sablonu.csv" download>Fiş şablonunu</a> Excel'de doldur, CSV olarak kaydet ve buradan seç. Önce dosya denetlenir,
-        sen onaylayınca yüklenir. Daha önce yüklenmiş fişler atlanır.
+        <a href="/fis_sablonu.csv" download>Şablonu</a> Excel'de doldur, CSV olarak kaydet, buradan seç. Yüklemeden önce özet gösterilir.
       </p>
       <input
         ref={girdi}
