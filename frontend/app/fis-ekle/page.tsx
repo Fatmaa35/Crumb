@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiHatasi, BaglantiYok, api, jsonGonder, type Birim, type FisGirdi } from "../../lib/api";
 import { fisBeklet } from "../../lib/bekleyen";
-import { bugun, sayi, tl } from "../../lib/bicim";
+import { bugun, eksikMetni, sayi, tl } from "../../lib/bicim";
 import { kayitliUrunler, type KayitliUrun } from "../../lib/urunler";
 
 // Fişi elle gir: bir ya da birkaç satır. Bağlantı yoksa fiş telefonda bekler.
@@ -84,7 +84,7 @@ export default function FisEkle() {
     } catch (h) {
       if (h instanceof BaglantiYok) {
         await fisBeklet(govde(tekrar));
-        setMesaj({ tur: "tamam", metin: "Bağlantı yok. Fiş telefonda bekliyor, bağlantı gelince kendiliğinden kaydedilecek." });
+        setMesaj({ tur: "tamam", metin: "Bağlantı yok. Fiş telefonda bekliyor, bağlantı gelince kaydedilecek." });
         temizle();
       } else if (h instanceof ApiHatasi && h.durum === 409) {
         setTekrarSor(true);
@@ -101,8 +101,7 @@ export default function FisEkle() {
     <>
       <h1>Fiş ekle</h1>
       <p className="not">
-        Fiş yanında değilse elle gir. Fotoğraftan okutmak için <Link href="/fis-oku">Fiş okut</Link>, çok sayıda fiş için{" "}
-        <Link href="/gecmis#yukle">CSV yükle</Link>.
+        <Link href="/fis-oku">Fotoğraftan okut</Link> · <Link href="/gecmis#yukle">CSV ile toplu yükle</Link>
       </p>
       <form onSubmit={kaydet} className="genis-form">
         <div className="fis-bilgi">
@@ -136,14 +135,14 @@ export default function FisEkle() {
             </div>
           ))}
         </div>
-        <p className="not">500 g bir paket için birim kg, paket içeriği 0,5. Tutar satırın fişteki toplamı.</p>
+        <p className="not">Örnek: 500 g makarna için birim kg, paket içeriği 0,5.</p>
         <div className="dugmeler">
           <button type="button" onClick={() => setSatirlar((e) => [...e, bosSatir()])}>Satır ekle</button>
           <button type="submit" className="ana-dugme" disabled={bekliyor || hatalar.length > 0}>
             Kaydet{toplam > 0 ? ` (${tl(toplam)})` : ""}
           </button>
         </div>
-        {hatalar.length > 0 && satirlar.some((s) => s.urun || s.tutar) && <p className="not">Kaydetmeden önce: {hatalar.join("; ")}.</p>}
+        {hatalar.length > 0 && satirlar.some((s) => s.urun || s.tutar) && <p className="not">{eksikMetni(hatalar)}</p>}
       </form>
       {mesaj && <p className={mesaj.tur === "tamam" ? "basarili" : "veri-uyarisi"} role="status">{mesaj.metin}</p>}
       {tekrarSor && <button type="button" onClick={() => kaydet(undefined, true)}>Yine de kaydet</button>}

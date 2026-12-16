@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ApiHatasi, BaglantiYok, api, apiJson, jsonGonder, type Birim, type FisGirdi, type OkunanFis } from "../../lib/api";
 import { bekleyenFotolar, fisBeklet, fotoBeklet, sil, type BekleyenFoto } from "../../lib/bekleyen";
-import { bugun, gunAdi, sayi, tl, yazi } from "../../lib/bicim";
+import { bugun, eksikMetni, gunAdi, sayi, tl, yazi } from "../../lib/bicim";
 
 // Fişi telefon kamerasıyla çek, okunan satırları kontrol et, onaylayınca kaydet ya da CSV indir.
 // Fotoğraf yalnız senin çalıştırdığın arka uca gider; orada bellekte okunur ve saklanmaz.
@@ -104,10 +104,10 @@ export default function FisOku() {
           await fotoBeklet(foto);
           setMesaj({
             tur: "uyari",
-            metin: "Sunucuya ulaşılamadı. Fotoğraf telefonda saklandı; bağlantı gelince bu sayfadan okutabilirsin. İstersen şimdi elle de girebilirsin.",
+            metin: "Sunucuya ulaşılamadı. Fotoğraf telefonda saklandı, bağlantı gelince buradan okutabilirsin.",
           });
         } else {
-          setMesaj({ tur: "uyari", metin: "Sunucuya hâlâ ulaşılamıyor. Fotoğraf telefonda beklemeye devam ediyor." });
+          setMesaj({ tur: "uyari", metin: "Sunucuya hâlâ ulaşılamıyor. Fotoğraf telefonda bekliyor." });
         }
       } else {
         setMesaj({ tur: "uyari", metin: `Okunamadı: ${h instanceof Error ? h.message : String(h)}. Fişi elle girebilirsin.` });
@@ -181,7 +181,7 @@ export default function FisOku() {
     } catch (h) {
       if (h instanceof BaglantiYok) {
         await fisBeklet(fisGovdesi(tekrar));
-        await bitti("Bağlantı yok. Fiş telefonda bekliyor, bağlantı gelince kendiliğinden kaydedilecek.");
+        await bitti("Bağlantı yok. Fiş telefonda bekliyor, bağlantı gelince kaydedilecek.");
       } else if (h instanceof ApiHatasi && h.durum === 409) {
         setTekrarSor(true);
         setMesaj({ tur: "uyari", metin: h.message });
@@ -207,10 +207,7 @@ export default function FisOku() {
   return (
     <>
       <h1>Fiş okut</h1>
-      <p className="not">
-        Fişi düz bir yüzeye koy, tamamı görünecek şekilde yukarıdan çek. Okunan satırları fişle karşılaştır;
-        hiçbir şey sen onaylamadan kaydedilmez. Fiş yanında değilse <Link href="/fis-ekle">elle ekleyebilirsin</Link>.
-      </p>
+      {durum === "bos" && <p className="not">Fişi düz koy, tamamı görünsün. Sen onaylamadan hiçbir şey kaydedilmez.</p>}
 
       <div className="dugmeler">
         <label className="kamera-dugmesi">
@@ -224,7 +221,7 @@ export default function FisOku() {
 
       {bekleyenler.length > 0 && durum !== "okunuyor" && (
         <section className="bekleyenler">
-          <h2>Okunmayı bekleyen fotoğraflar</h2>
+          <h2>Bekleyen fotoğraflar</h2>
           <ul className="foto-listesi">
             {bekleyenler.map((b) => (
               <BekleyenFotoSatiri key={b.id} kayit={b} oku={() => oku(b.foto, b.id!)} sil={() => window.confirm("Fotoğraf silinsin mi?") && sil("fotograflar", b.id!)} />
@@ -254,13 +251,10 @@ export default function FisOku() {
 
           {okunan &&
             (fark === 0 ? (
-              <p className="basarili">
-                Satırların toplamı fişteki TOPLAM ile tutuyor: {tl(satirToplami)}. Fiyatlar büyük olasılıkla doğru okundu.
-              </p>
+              <p className="basarili">Toplam fişle tutuyor: {tl(satirToplami)}</p>
             ) : fisToplami !== null ? (
               <p className="veri-uyarisi">
-                Satırların toplamı {tl(satirToplami)}, fişteki TOPLAM {tl(fisToplami)} (fark {tl(fark ?? 0)}).
-                Eksik ya da yanlış okunan satır olabilir; fişle karşılaştır.
+                Satırlar {tl(satirToplami)}, fişteki toplam {tl(fisToplami)}. Eksik ya da yanlış satır olabilir.{" "}
                 {fark !== null && fark > 0 && (
                   <button
                     type="button"
@@ -271,7 +265,7 @@ export default function FisOku() {
                 )}
               </p>
             ) : (
-              <p className="veri-uyarisi">Fişteki TOPLAM okunamadı; tutarları fişle tek tek karşılaştır.</p>
+              <p className="veri-uyarisi">Fişteki toplam okunamadı, tutarları fişle karşılaştır.</p>
             ))}
           {okunan?.uyarilar
             .filter((u) => !u.startsWith("Satırların toplamı") && !u.startsWith("Fişteki TOPLAM"))
@@ -301,22 +295,17 @@ export default function FisOku() {
             <button type="button" onClick={() => setSatirlar((e) => [...e, bosSatir()])}>Satır ekle</button>
           </div>
 
-          {hatalar.length > 0 && <p className="veri-uyarisi">Kaydetmeden önce: {hatalar.join("; ")}.</p>}
+          {hatalar.length > 0 && <p className="veri-uyarisi">{eksikMetni(hatalar)}</p>}
           <div className="dugmeler">
             <button type="button" className="ana-dugme" onClick={() => kaydet()} disabled={hatalar.length > 0}>Onayla ve kaydet</button>
             <button type="button" onClick={csvIndir} disabled={hatalar.length > 0}>CSV indir</button>
           </div>
           {okunan && (
-            <>
-              <p className="not">
-                CSV, fiş şablonuyla aynı biçimdedir: Geçmiş sayfasından ya da <code>sepet fis-yukle</code> ile yükleyebilirsin.
-                Okuma {okunan.sure_sn} sn sürdü.
-              </p>
-              <details>
-                <summary>Okunan ham metin</summary>
-                <pre className="ham">{okunan.ham_metin.join("\n")}</pre>
-              </details>
-            </>
+            <details>
+              <summary>Okunan ham metin</summary>
+              <p className="not">Okuma {okunan.sure_sn} sn sürdü. İnen CSV, Geçmiş sayfasından yüklenebilir.</p>
+              <pre className="ham">{okunan.ham_metin.join("\n")}</pre>
+            </details>
           )}
         </div>
       )}
