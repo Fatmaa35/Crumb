@@ -10,6 +10,7 @@ Her motor görüntüden satır listesi döndürür: (metin, güven 0-1). Satırl
 from dataclasses import dataclass
 from functools import lru_cache
 
+import cv2
 import numpy as np
 
 
@@ -77,8 +78,53 @@ def _rapidocr():
     return RapidOCR(params={"Global.log_level": "warning"})
 
 
+def rapidocr_yon(goruntu: np.ndarray) -> int:
+    """Fotoğrafın kaç derece (saat yönünde) döndürülürse yazının düz okunacağını bulur: 0, 90, 180 ya da 270.
+
+    Telefonla yan ya da ters çekilen fişlerde satırlar sütun gibi okunur, fiyatlar adlardan kopar.
+    Önce metin kutularının çoğu dik mi yatık mı ona bakılır (yan çekim), sonra OCR'ın yazı yönü
+    sınıflandırıcısına kutuların çoğunun ters (180°) olup olmadığı sorulur. Emin olunamazsa 0 döner."""
+    try:
+        from rapidocr.utils.process_img import get_rotate_crop_image
+    except ImportError:
+        return 0
+    motor = _rapidocr()
+    olcek = min(1.0, 1280 / max(goruntu.shape[:2]))
+    kucuk = cv2.resize(goruntu, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA) if olcek < 1 else goruntu
+
+    def kutular(img: np.ndarray) -> list[np.ndarray]:
+        sonuc = motor(img, use_det=True, use_cls=False, use_rec=False)
+        return [] if getattr(sonuc, "boxes", None) is None else [np.asarray(k, dtype=np.float32) for k in sonuc.boxes]
+
+    def boyutlar(k: np.ndarray) -> tuple[float, float]:
+        return float(np.linalg.norm(k[1] - k[0])), float(np.linalg.norm(k[3] - k[0]))
+
+    try:
+        aci = 0
+        k = kutular(kucuk)
+        yatay = sum(w > 1.5 * h for w, h in map(boyutlar, k))
+        dikey = sum(h > 1.5 * w for w, h in map(boyutlar, k))
+        if dikey > max(yatay, 2) * 1.5:
+            aci = 90
+            kucuk = cv2.rotate(kucuk, cv2.ROTATE_90_CLOCKWISE)
+            k = kutular(kucuk)
+        genis = [x for x in k if boyutlar(x)[0] > 2 * boyutlar(x)[1]]
+        if len(genis) < 3:
+            return aci
+        genis = sorted(genis, key=lambda x: -boyutlar(x)[0])[:30]
+        kirpintilar = [get_rotate_crop_image(kucuk, x.copy()) for x in genis]
+        siniflar = motor._load_cls_model()(kirpintilar).cls_res or []
+        ters = sum("180" in etiket and guven > 0.8 for etiket, guven in siniflar)
+        if ters > 0.6 * len(siniflar):
+            aci += 180
+        return aci % 360
+    except Exception:  # yön bulunamazsa fotoğraf olduğu gibi okunur
+        return 0
+
+
 def rapidocr_oku(gri: np.ndarray) -> list[Satir]:
-    sonuc = _rapidocr()(gri)
+    # Ayarlar motorda kalıcıdır (yön bulma yalnız algılama ister); bu yüzden üçü de açıkça verilir.
+    sonuc = _rapidocr()(gri, use_det=True, use_cls=True, use_rec=True)
     if sonuc.boxes is None:
         return []
     return _satirlara_grupla(list(zip(sonuc.boxes, sonuc.txts, sonuc.scores)))
@@ -105,3 +151,5 @@ def tesseract_oku(gri: np.ndarray) -> list[Satir]:
 
 
 MOTORLAR = {"rapidocr": rapidocr_oku, "tesseract": tesseract_oku}
+# Fotoğrafın yönünü bulabilen motorlar. Tesseract'ta yön bulma yok; fotoğraf olduğu gibi okunur.
+YON_BULUCULAR = {"rapidocr": rapidocr_yon}

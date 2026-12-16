@@ -4,6 +4,7 @@ Görüntü yalnız bellekte işlenir, diske yazılmaz.
 """
 
 import io
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -85,9 +86,17 @@ def egim_bul(gri: np.ndarray, aralik: float = 6.0, adim: float = 0.25) -> float:
     return en_iyi
 
 
-def hazirla(veri: bytes) -> np.ndarray:
-    """OCR'a verilecek gri görüntü."""
-    bgr = fisi_kes(yukle(veri))
+_DONDUR = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+
+
+def hazirla(veri: bytes, yon_bul: Callable[[np.ndarray], int] | None = None) -> np.ndarray:
+    """OCR'a verilecek gri görüntü. `yon_bul` verilirse yan ya da ters çekilmiş fotoğraf önce düzeltilir."""
+    bgr = yukle(veri)
+    if yon_bul is not None:
+        aci = yon_bul(bgr)
+        if aci in _DONDUR:
+            bgr = cv2.rotate(bgr, _DONDUR[aci])
+    bgr = fisi_kes(bgr)
     gri = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     aci = egim_bul(gri)
     if abs(aci) >= 0.25:
