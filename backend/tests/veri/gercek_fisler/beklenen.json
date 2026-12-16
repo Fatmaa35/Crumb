@@ -1,0 +1,52 @@
+{
+  "_aciklama": "Gerçek fiş fotoğraflarında beklenen değerler, fotoğraftan gözle yazıldı. Ad yalnız fişte okunabilen kısımdır; bulanıklaştırılmış önekler yazılmadı. 'miktar' tartılan ya da adetli ürünün miktar satırıdır.",
+  "kilolu.jpg": {
+    "zincir": null,
+    "tarih": null,
+    "toplam": 62.23,
+    "satirlar": [
+      {"ad": "DOMATES", "tutar": 2.38, "birim": "kg", "miktar": 1.44},
+      {"ad": "MARGARIN PAKET 25", "tutar": 1.50},
+      {"ad": "TOST EKMEK 500G", "tutar": 1.75},
+      {"ad": "PATATES", "tutar": 5.05, "birim": "kg", "miktar": 2.06},
+      {"ad": "PATLICAN", "tutar": 1.33, "birim": "kg", "miktar": 0.68},
+      {"ad": "SOGAN", "tutar": 0.53, "birim": "kg", "miktar": 0.425},
+      {"ad": "SU 5LT", "tutar": 1.30},
+      {"ad": "SALCA DOM.", "tutar": 4.45},
+      {"ad": "MUZ ITHAL", "tutar": 5.01, "birim": "kg", "miktar": 1.005},
+      {"ad": "SU 1,5 LT", "tutar": 1.80, "birim": "adet", "miktar": 4},
+      {"ad": "TACO/NACH", "tutar": 1.95},
+      {"ad": "COKONAT 37", "tutar": 0.65},
+      {"ad": "COKONAT 37", "tutar": 0.65},
+      {"ad": "HUPTRIK 3'LU", "tutar": 0.70},
+      {"ad": "SUT 1LT Y.", "tutar": 1.65},
+      {"ad": "SUT 1LT Y.", "tutar": 1.65},
+      {"ad": "EKMEK", "tutar": 1.25},
+      {"ad": "KATKISIZ T", "tutar": 2.00},
+      {"ad": "5X13G SH", "tutar": 0.99},
+      {"ad": "5X13G SH", "tutar": 0.99},
+      {"ad": "PUL BIBER", "tutar": 1.30},
+      {"ad": "AYCYAGI1000MLVERA", "tutar": 4.00},
+      {"ad": "MEY.KONS.1LT NARI", "tutar": 1.70},
+      {"ad": "YUFKA 500 GR", "tutar": 2.00},
+      {"ad": "YUFKA 500 GR", "tutar": 2.00},
+      {"ad": "TACO/NACH", "tutar": 1.95},
+      {"ad": "MISIR GEVREGI CIK", "tutar": 5.25},
+      {"ad": "PATATES 100", "tutar": 4.50},
+      {"ad": "DOND. MANTI KAYSE", "tutar": 1.95}
+    ]
+  },
+  "sok.jpg": {
+    "zincir": "ŞOK",
+    "tarih": "2024-07-27",
+    "toplam": null,
+    "satirlar": [
+      {"ad": "ÜLKER RULOKAT 204 GR", "tutar": 37.50},
+      {"ad": "ÜLKER SADE ÇUBUK KRA", "tutar": 5.50},
+      {"ad": "ETİ NERO DAHA KAKAOL", "tutar": 54.75},
+      {"ad": "PEKİ FINDIKLI KREMAL", "tutar": 19.00},
+      {"ad": "ETİ MAXIMUS LOADING", "tutar": 11.50},
+      {"ad": "CROWN MANDALİNA 1,5", "tutar": 22.50}
+    ]
+  }
+}
