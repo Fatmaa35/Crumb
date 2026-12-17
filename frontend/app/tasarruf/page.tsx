@@ -8,7 +8,7 @@ import { ApiHatasi, BaglantiYok, api, jsonGonder, type Eslesme, type GizliZam, t
 import { gunAdi, tl, yuzde } from "../../lib/bicim";
 import { useKayitli } from "../../lib/kayitli";
 import BilgiBaslik from "../Bilgi";
-import { CanliRozet, YatayCubuklar } from "../Gorsel";
+import { YatayCubuklar } from "../Gorsel";
 
 const DONEMLER = [
   { gun: 30, ad: "30 gün" },
@@ -24,10 +24,7 @@ export default function TasarrufSayfasi() {
 
   return (
     <>
-      <div className="baslik-satiri">
-        <h1>Tasarruf</h1>
-        {!eski && <CanliRozet guncel={tas.guncel ?? zam.guncel} />}
-      </div>
+      <h1>Tasarruf</h1>
       {eski && <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(eski)} tarihli sonuçlar gösteriliyor.</p>}
 
       <section id="gizli-zam">
@@ -93,7 +90,7 @@ function GizliZamlar({ v }: { v: GizliZam }) {
 function Olay({ o }: { o: GizliZamOlayi }) {
   const yeni = Math.max(100 - o.kuculme_yuzde, 2);
   return (
-    <li className="olay" title={`${tl(o.eski_paket_fiyati)} → ${tl(o.yeni_paket_fiyati)} · ${gunAdi(o.ilk_yeni_tarih)}${o.zincirler.length > 0 ? ` · ${o.zincirler.join(", ")}` : ""}`}>
+    <li className="olay" title={`${tl(o.eski_paket_fiyati)} → ${tl(o.yeni_paket_fiyati)}, ${gunAdi(o.ilk_yeni_tarih)}${o.zincirler.length > 0 ? `, ${o.zincirler.join(", ")}` : ""}`}>
       <div className="olay-ust">
         <span className="urun-ad">{o.urun}</span>
         <span className={`etiket ${o.tur === "gizli" ? "uyari-etiket" : ""}`}>{o.tur === "gizli" ? "Gizli zam" : "Kısmen gizli"}</span>
@@ -106,8 +103,8 @@ function Olay({ o }: { o: GizliZamOlayi }) {
       </div>
       <p>
         Birim fiyat <strong>{yuzde(o.birim_fiyat_degisim_yuzde, true)}</strong>
-        {o.fazladan_odenen > 0 && <> · fazladan <strong>{tl(o.fazladan_odenen, false)}</strong></>}
-        {o.guven === "dusuk" && <span className="not"> · az alım, kesin değil</span>}
+        {o.fazladan_odenen > 0 && <>, fazladan <strong>{tl(o.fazladan_odenen, false)}</strong></>}
+        {o.guven === "dusuk" && <span className="not">, az alım var, kesin değil</span>}
       </p>
     </li>
   );
@@ -152,7 +149,7 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
               alt: `En ucuz ${u.en_ucuz_zincir}`,
               deger: u.olasi_tasarruf,
               metin: tl(u.olasi_tasarruf, false),
-              ipucu: u.son_fiyatlar.map((f) => `${f.zincir} ${tl(f.birim_fiyat)}/${u.birim}`).join(" · "),
+              ipucu: u.son_fiyatlar.map((f) => `${f.zincir} ${tl(f.birim_fiyat)}/${u.birim}`).join(", "),
             }))}
           />
           {k.zincirler.length > 1 && (
@@ -186,7 +183,7 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
             deger: r.tasarruf,
             metin: r.tasarruf > 0 ? tl(r.tasarruf, false) : "Fark yok",
             sinif: r.tasarruf > 0 ? "kisisel" : "soluk",
-            ipucu: `Sen ${tl(r.son_alim.birim_fiyat)}/${r.birim} · ${r.kaynak} rafı ${tl(r.son_dis.birim_fiyat)}/${r.birim}`,
+            ipucu: `Sen ${tl(r.son_alim.birim_fiyat)}/${r.birim}, ${r.kaynak} rafı ${tl(r.son_dis.birim_fiyat)}/${r.birim}`,
           }))}
         />
       )}
@@ -205,7 +202,7 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
               deger: h.kat,
               metin: `${h.kat.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} kat`,
               sinif: "soluk",
-              ipucu: `Sen ${tl(h.son_alim.birim_fiyat)}/${h.birim} · hal ${tl(h.son_hal.birim_fiyat)}/${h.birim}`,
+              ipucu: `Sen ${tl(h.son_alim.birim_fiyat)}/${h.birim}, hal ${tl(h.son_hal.birim_fiyat)}/${h.birim}`,
             }))}
           />
         </>
@@ -246,7 +243,7 @@ function Eslesmeler({ liste, yenile }: { liste: Eslesme[]; yenile: () => void })
               <span className="urun-ad">{e.urun}</span>
               <span className="not">
                 {e.izlenen_id === null ? "Karşılaştırma kapalı." : `${e.kaynak}: ${e.dis_ad}`}
-                {e.puan !== null && !e.elle ? ` · benzerlik %${Math.round(e.puan * 100)}` : ""}
+                {e.puan !== null && !e.elle ? `, benzerlik %${Math.round(e.puan * 100)}` : ""}
               </span>
             </div>
             {e.elle ? (

@@ -101,7 +101,7 @@ export default function FisEkle() {
     <>
       <h1>Fiş ekle</h1>
       <p className="not">
-        <Link href="/fis-oku">Fotoğraftan okut</Link> · <Link href="/gecmis#yukle">CSV ile toplu yükle</Link>
+        Fotoğraftan okumak için <Link href="/fis-oku">Fiş okut</Link>, çok fiş için <Link href="/gecmis#yukle">toplu yükleme</Link>.
       </p>
       <form onSubmit={kaydet} className="genis-form">
         <div className="fis-bilgi">

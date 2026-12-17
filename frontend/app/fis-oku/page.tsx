@@ -234,9 +234,10 @@ export default function FisOku() {
       {mesaj && <p className={mesaj.tur === "tamam" ? "basarili" : "veri-uyarisi"} role="status">{mesaj.metin}</p>}
       {tekrarSor && <button type="button" onClick={() => kaydet(true)}>Yine de kaydet</button>}
       {durum === "kaydedildi" && (
-        <p>
-          <Link href="/">Panoya bak</Link> · <Link href="/gecmis">Geçmiş</Link>
-        </p>
+        <div className="dugmeler">
+          <Link href="/" className="dugme-bag">Panoya dön</Link>
+          <button type="button" onClick={() => location.reload()}>Yeni fiş okut</button>
+        </div>
       )}
 
       {durum === "kontrol" && (

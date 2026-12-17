@@ -10,7 +10,7 @@ export default function DisSeriler({ seriler }: { seriler: DisSeri[] }) {
   return (
     <details className="dis-seriler">
       <summary>
-        Ek fiyat serileri ({seriler.length}){uyarili && <span className="not"> · az veri uyarısı var</span>}
+        Ek fiyat serileri ({seriler.length}){uyarili && <span className="not">, bazılarında az veri var</span>}
       </summary>
       <p className="not">Bunlar senin fişlerin değil; kişisel endeksine katılmaz.</p>
       {seriler.map((s) => (

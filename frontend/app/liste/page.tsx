@@ -190,7 +190,7 @@ function KalemNotu({ t }: { t: ListeTahminKalemi }) {
     t.fiyat_eski && t.fiyat_tarihi ? `fiyat ${gunAdi(t.fiyat_tarihi)} tarihli` : null,
   ].filter(Boolean);
   if (parcalar.length === 0) return null;
-  return <span className="not">{parcalar.join(" · ")}</span>;
+  return <span className="not">{parcalar.join(", ")}</span>;
 }
 
 function Toplam({ t, bos, eski, hata }: { t: ListeTahmini | null; bos: boolean; eski: boolean; hata: string | null }) {
@@ -212,7 +212,7 @@ function Toplam({ t, bos, eski, hata }: { t: ListeTahmini | null; bos: boolean; 
             eski ? "çevrimdışı, son hesaplanan tutar" : null,
           ]
             .filter(Boolean)
-            .join(" · ")}
+            .join(", ")}
         </p>
       )}
     </div>
@@ -276,7 +276,7 @@ function OneriListesi({ liste, listede, ekle }: { liste: ListeOnerisi[]; listede
                 <span style={{ width: `${Math.max(doluluk * 100, 4)}%` }} />
               </span>
               <span className="not">
-                her {aralik} günde · son {gunOnce(o.son_alim)} · ~{tl(o.tahmini_tutar, false)}
+                {aralik} günde bir alıyorsun, son alım {gunOnce(o.son_alim)}
               </span>
             </div>
             <button type="button" className="bag" disabled={var_} onClick={() => ekle(o.urun, adet)}>

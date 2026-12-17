@@ -74,7 +74,7 @@ export default function GecmisSayfasi() {
       {gruplar.map((g) => (
         <section key={g.ay} className="ay-grubu">
           <h2>
-            {ayAdi(g.ay)} <small>{g.fisler.length} fiş · {tl(g.toplam)}</small>
+            {ayAdi(g.ay)} <small>{g.fisler.length} fiş, {tl(g.toplam)}</small>
           </h2>
           <ul className="fis-listesi">
             {g.fisler.map((f) => (
@@ -106,7 +106,7 @@ export default function GecmisSayfasi() {
                   </table>
                   <div className="dugmeler">
                     <span className="not">
-                      {f.satir_sayisi} satır · {KAYNAK[f.kaynak]}
+                      {f.satir_sayisi} satır, {KAYNAK[f.kaynak]}
                     </span>
                     <button type="button" className="tehlike" onClick={() => fisiSil(f)}>Fişi sil</button>
                   </div>
