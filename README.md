@@ -8,6 +8,18 @@ Market fişlerinden kendi sepet enflasyonunu hesaplar ve TÜİK'in gıda enflasy
 - Alışveriş listesi ve aylık bütçe tutar.
 - Telefona uygulama olarak yüklenir.
 
+## Tasarım taslağı
+
+Sayfaların tasarım taslağı. Uygulamadaki renkler ve simgeler farklıdır, rakamlar örnektir.
+
+| Pano | Fiş okut | Okunan fişi onayla |
+|:-:|:-:|:-:|
+| <img src="docs/tasarim/pano.svg" width="220" alt="Pano taslağı"> | <img src="docs/tasarim/fis-okut.svg" width="220" alt="Fiş okut taslağı"> | <img src="docs/tasarim/fis-onay.svg" width="220" alt="Fiş onay taslağı"> |
+| **Fiş ekle** | **Geçmiş** | **Alışveriş listesi** |
+| <img src="docs/tasarim/fis-ekle.svg" width="220" alt="Fiş ekle taslağı"> | <img src="docs/tasarim/gecmis.svg" width="220" alt="Geçmiş taslağı"> | <img src="docs/tasarim/liste.svg" width="220" alt="Alışveriş listesi taslağı"> |
+| **Tasarruf** | **Giriş** | **Çevrimdışı** |
+| <img src="docs/tasarim/tasarruf.svg" width="220" alt="Tasarruf taslağı"> | <img src="docs/tasarim/giris.svg" width="220" alt="Giriş taslağı"> | <img src="docs/tasarim/cevrimdisi.svg" width="220" alt="Çevrimdışı taslağı"> |
+
 ## Kurulum
 
 Gerekenler: Python 3.11+, Node 20+, Docker.

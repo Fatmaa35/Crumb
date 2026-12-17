@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="664" viewBox="0 0 340 664"><foreignObject x="0" y="0" width="340" height="664"><div xmlns="http://www.w3.org/1999/xhtml" style="padding:16px 20px;background:transparent;font:16px/1.55 system-ui,-apple-system,&quot;Segoe UI&quot;,Roboto,sans-serif;color:#1d2330"><style>
+:root{--zemin:#f5f7fb;--yuzey:#fff;--metin:#1d2330;--ikincil:#5b6474;--cizgi:#d9dde4;--izgara:#eceef2;--vurgu:#2563eb;--vurgu-acik:#e8efff;--resmi:#d97706;--resmi-acik:#fff3e0;--iyi:#1b7f3b;--iyi-acik:#e7f6ec;--kotu:#b42318;--kotu-acik:#fdecea;--telefon:#11151d}
+*{box-sizing:border-box}
+
+
+.tel{width:300px;max-width:100%;background:#11151d;border-radius:38px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.ekran{background:#f5f7fb;border-radius:28px;overflow:hidden;height:600px;display:flex;flex-direction:column;font-size:13px}
+.durum{display:flex;justify-content:space-between;padding:10px 18px 4px;font-size:11px;color:#5b6474}
+.ic{flex:1;overflow:hidden;padding:6px 14px}
+.sekme{display:flex;justify-content:space-around;align-items:center;background:#fff;border-top:1px solid #d9dde4;padding:8px 4px 14px;font-size:10px;color:#5b6474}
+.sekme span{text-align:center;width:52px}
+.sekme span i{display:block;font-style:normal;font-size:16px;line-height:1.2}
+.sekme .akt{color:#2563eb;font-weight:600}
+.sekme .okut i{background:#2563eb;color:#fff;width:42px;height:42px;line-height:42px;border-radius:50%;margin:-22px auto 2px;font-size:18px;box-shadow:0 4px 10px rgba(37,99,235,.35)}
+.kart{background:#fff;border:1px solid #d9dde4;border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.k-bas{font-size:11px;color:#5b6474;margin:0 0 2px}
+.buyuk{font-size:24px;font-weight:700;line-height:1.1;margin:0}
+.kucuk{font-size:11px;color:#5b6474;margin:2px 0 0}
+.hp{font-size:17px;font-weight:700;margin:4px 0 8px}
+.dugme{display:block;text-align:center;background:#2563eb;color:#fff;border-radius:12px;padding:10px;font-weight:600;margin-top:6px}
+.dugme2{display:block;text-align:center;border:1px solid #d9dde4;background:#fff;color:#1d2330;border-radius:12px;padding:9px;font-weight:600;margin-top:6px}
+.cip{display:inline-block;font-size:10px;padding:2px 7px;border-radius:99px;font-weight:600}
+.iyi{background:#e7f6ec;color:#1b7f3b}.kotu{background:#fdecea;color:#b42318}.mav{background:#e8efff;color:#2563eb}.tur{background:#fff3e0;color:#d97706}
+.satir{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #eceef2}
+.satir:last-child{border-bottom:0}
+.bar{height:7px;border-radius:4px;background:#eceef2;overflow:hidden;margin-top:3px}
+.bar b{display:block;height:100%;border-radius:4px}
+</style><div class="tel"><div class="ekran">
+<div class="durum"><span>18:20</span><span>Liste</span></div>
+<div class="ic">
+<p class="hp">Alışveriş listesi</p>
+<div class="kart" style="padding:8px 10px;display:flex;justify-content:space-between"><span style="color:#5b6474">+ Ürün ekle</span><span class="cip mav">Öneriler</span></div>
+<div class="kart" style="background:#e7f6ec;border-color:transparent"><span style="color:#1b7f3b;font-weight:600">Bu liste ŞOK'ta en ucuz</span><br/><span class="kucuk">Tahmini 312 ₺ · Migros'ta 348 ₺ (son fişlerine göre)</span></div>
+<div class="kart" style="padding:4px 12px">
+<div class="satir"><span>☐ Süt 1 L</span><span class="kucuk">son 38,50 ₺</span></div>
+<div class="satir"><span>☐ Yumurta 10'lu</span><span class="kucuk">son 89,90 ₺</span></div>
+<div class="satir"><span>☐ Ayçiçek yağı <span class="cip kotu">+%22</span></span><span class="kucuk">son 96,00 ₺</span></div>
+<div class="satir" style="color:#5b6474;text-decoration:line-through"><span>☑ Ekmek</span><span class="kucuk">12,50 ₺</span></div>
+</div>
+<p class="k-bas" style="margin:8px 2px 4px">Sık aldıkların, bu hafta eksik olabilir</p>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="cip" style="font-size:11px;padding:5px 9px;border:1px solid #d9dde4">+ Domates</span><span class="cip" style="font-size:11px;padding:5px 9px;border:1px solid #d9dde4">+ Peynir</span><span class="cip" style="font-size:11px;padding:5px 9px;border:1px solid #d9dde4">+ Makarna</span></div>
+</div>
+<div class="sekme"><span><i>◉</i>Pano</span><span class="akt"><i>☰</i>Liste</span><span class="okut"><i>⌁</i>Okut</span><span><i>₺</i>Tasarruf</span><span><i>🕘</i>Geçmiş</span></div>
+</div></div>
+
+</div></foreignObject></svg>
