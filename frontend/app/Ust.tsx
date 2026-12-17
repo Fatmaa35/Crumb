@@ -5,20 +5,47 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, apiJson, oturum, oturumKapat, type Butce } from "../lib/api";
 import { bugun } from "../lib/bicim";
 import { bekleyenFisler, bekleyenFotolar, bekleyenleriGonder } from "../lib/bekleyen";
 import { kaydet, kayitliOku } from "../lib/kayitli";
 
+// Alt gezinmedeki sıra; Fiş okut ortada ve vurgulu, çünkü en sık yapılan iş. Fiş ekle,
+// Fiş okut ve Geçmiş sayfalarından açılır.
 const SAYFALAR = [
-  { yol: "/", ad: "Pano", simge: "▤", alt: true },
-  { yol: "/fis-oku", ad: "Fiş okut", simge: "◉", alt: true },
-  { yol: "/fis-ekle", ad: "Fiş ekle", simge: "+", alt: false }, // telefonda Fiş okut ve Geçmiş sayfalarından açılır
-  { yol: "/liste", ad: "Liste", simge: "✓", alt: true },
-  { yol: "/tasarruf", ad: "Tasarruf", simge: "%", alt: true },
-  { yol: "/gecmis", ad: "Geçmiş", simge: "☰", alt: true },
-];
+  { yol: "/", ad: "Pano", simge: "pano" },
+  { yol: "/liste", ad: "Liste", simge: "liste" },
+  { yol: "/fis-oku", ad: "Fiş okut", simge: "kamera" },
+  { yol: "/tasarruf", ad: "Tasarruf", simge: "etiket" },
+  { yol: "/gecmis", ad: "Geçmiş", simge: "fis" },
+] as const;
+
+const CIZIMLER: Record<(typeof SAYFALAR)[number]["simge"], ReactNode> = {
+  pano: <path d="M5 20v-8M12 20V5M19 20v-5" />,
+  liste: <path d="M10 6h10M10 12h10M10 18h10M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2 2.3-2.2M4 18l1.2 1.2 2.3-2.2" />,
+  kamera: (
+    <>
+      <path d="M4 8h3.2l1.8-2.5h6l1.8 2.5H20v11H4z" />
+      <circle cx="12" cy="13" r="3.3" />
+    </>
+  ),
+  etiket: (
+    <>
+      <path d="M3.5 12.5V4h8.5l8.5 8.5-8 8z" />
+      <circle cx="8" cy="8.5" r="1.4" />
+    </>
+  ),
+  fis: <path d="M6 3h12v18l-3-1.8-3 1.8-3-1.8L6 21zM9.5 8h5M9.5 12h5M9.5 16h3" />,
+};
+
+function Simge({ ad }: { ad: (typeof SAYFALAR)[number]["simge"] }) {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" className="simge">
+      {CIZIMLER[ad]}
+    </svg>
+  );
+}
 
 /** Giriş gerektirmeyen sayfalar. */
 const ACIK = ["/giris", "/cevrimdisi"];
@@ -121,17 +148,22 @@ export default function Ust() {
     <>
       <header className="ust">
         <Link href="/" className="marka">
-          <img src="/ikon/ikon-192.png" alt="" width={28} height={28} />
+          <img src="/ikon/ikon-192.png" alt="" width={24} height={24} />
           Crumb
         </Link>
         {gezinme && (
           <nav className="ust-gezinme" aria-label="Sayfalar">
-            {SAYFALAR.map((s) => (
+            {SAYFALAR.filter((s) => s.yol !== "/fis-oku").map((s) => (
               <Link key={s.yol} href={s.yol} aria-current={yol === s.yol ? "page" : undefined}>
                 {s.ad}
               </Link>
             ))}
           </nav>
+        )}
+        {gezinme && (
+          <Link href="/fis-oku" className="ust-eylem" aria-current={yol === "/fis-oku" ? "page" : undefined}>
+            Fiş okut
+          </Link>
         )}
         {ad && (
           <div className="kullanici">
@@ -167,9 +199,16 @@ export default function Ust() {
       )}
       {gezinme && (
         <nav className="alt-gezinme" aria-label="Sayfalar">
-          {SAYFALAR.filter((s) => s.alt).map((s) => (
-            <Link key={s.yol} href={s.yol} aria-current={yol === s.yol ? "page" : undefined}>
-              <span aria-hidden="true">{s.simge}</span>
+          {SAYFALAR.map((s) => (
+            <Link
+              key={s.yol}
+              href={s.yol}
+              className={s.yol === "/fis-oku" ? "ana-eylem" : undefined}
+              aria-current={yol === s.yol ? "page" : undefined}
+            >
+              <span className="simge-kap">
+                <Simge ad={s.simge} />
+              </span>
               {s.ad}
             </Link>
           ))}
