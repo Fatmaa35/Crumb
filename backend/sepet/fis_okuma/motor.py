@@ -140,7 +140,7 @@ def tesseract_oku(gri: np.ndarray) -> list[Satir]:
             gri, lang="tur", config="--psm 6", output_type=pytesseract.Output.DICT
         )
     except pytesseract.TesseractNotFoundError as e:
-        raise MotorYok("Tesseract programı bulunamadı (README'deki kurulum adımına bak)") from e
+        raise MotorYok("Tesseract programı bulunamadı (docs/KULLANIM.md içindeki kurulum adımına bak)") from e
     satirlar: dict[tuple, list[tuple[str, float]]] = {}
     for i, kelime in enumerate(veri["text"]):
         if not kelime.strip():

@@ -73,7 +73,7 @@ Ayrıntı: [VERI_ERISIMI.md](VERI_ERISIMI.md). Kısaca: marketfiyati.org.tr'nin 
 - `hesap.py`: hesaplar, parola özeti, giriş anahtarları. `pano.py`: pano hesapları (kategori kırılımı, ürün değişimleri, aylık harcama). `kategoriler.py`: ürün adından kategori tahmini.
 - `frontend/`: Next.js, telefona yüklenebilir (PWA). Sayfalar tarayıcıda çalışır; istekler aynı adresteki `/api` yoluna gider ve Next.js bunları API'ye iletir. Giriş anahtarı tarayıcıda saklanır ve her isteğe eklenir.
 
-**Zamanlanmış iş:** Fiyat toplanmadığı için tek düzenli iş, resmî serinin ayda bir güncellenmesi. TÜİK verisi her ayın 3'ünde açıklanır; ayın 4'ünde çalışan bir cron satırı yeterli (README). Ayrı bir zamanlayıcı servisi kurulmadı.
+**Zamanlanmış iş:** Fiyat toplanmadığı için tek düzenli iş, resmî serinin ayda bir güncellenmesi. TÜİK verisi her ayın 3'ünde açıklanır; ayın 4'ünde çalışan bir cron satırı yeterli ([KULLANIM.md](KULLANIM.md#aylık-güncelleme)). Ayrı bir zamanlayıcı servisi kurulmadı.
 
 ## 6. Veri modeli
 
