@@ -11,7 +11,7 @@ import ButceKarti from "./Butce";
 import Cubuklar from "./Cubuklar";
 import DisSeriler from "./DisSeriler";
 import Grafik from "./Grafik";
-import { CanliRozet, Kivrim, YatayCubuklar, type CubukSatiri } from "./Gorsel";
+import { Kivrim, YatayCubuklar, type CubukSatiri } from "./Gorsel";
 
 type Kayitli = { zaman: string; veri: Pano };
 
@@ -25,7 +25,6 @@ export default function PanoSayfasi() {
   const [seriler, setSeriler] = useState<DisSeri[]>([]);
   const [yukleniyor, setYukleniyor] = useState(true);
   const [sayac, setSayac] = useState(0);
-  const [guncel, setGuncel] = useState<Date | null>(null);
   useCanli(useCallback(() => setSayac((x) => x + 1), []));
 
   useEffect(() => {
@@ -43,7 +42,6 @@ export default function PanoSayfasi() {
         setPano(p);
         setEski(null);
         setHata(null);
-        setGuncel(new Date());
         localStorage.setItem(anahtar(o.ad, donem), JSON.stringify({ zaman: new Date().toISOString(), veri: p }));
       })
       .catch((h) => {
@@ -76,7 +74,6 @@ export default function PanoSayfasi() {
           <button type="button" aria-pressed={donem === "tum"} onClick={() => donemSec("tum")}>Tümü</button>
         </div>
       </div>
-      {!eski && <CanliRozet guncel={guncel} />}
       {eski && (
         <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(eski)} tarihli pano gösteriliyor.</p>
       )}
@@ -85,8 +82,8 @@ export default function PanoSayfasi() {
       {pano && pano.ozet.toplam_fis_sayisi === 0 && <IlkAdimlar />}
       {pano && pano.ozet.toplam_fis_sayisi > 0 && (
         <>
-          <PanoOzeti p={pano} />
           <ButceKarti />
+          <PanoOzeti p={pano} />
           <TasarrufKartlari />
           <PanoIcerik p={pano} />
           <DisSeriler seriler={seriler} />
@@ -99,109 +96,88 @@ export default function PanoSayfasi() {
 function TasarrufKartlari() {
   const zam = useKayitli<GizliZam>("/gizli-zam").veri;
   const tas = useKayitli<Tasarruf>("/tasarruf?gun=90").veri;
-  if (!zam && !tas) return null;
+  const satirlar: { yol: string; ad: string; deger: string; not?: string }[] = [];
+  if (zam && zam.olaylar.length > 0) {
+    satirlar.push({ yol: "/tasarruf#gizli-zam", ad: "Paketi küçülen ürünler", deger: `${zam.olaylar.length}`, not: `Fazladan ${tl(zam.toplam_fazladan, false)} ödedin` });
+  }
+  if (tas && tas.toplam_tasarruf > 0) {
+    satirlar.push({ yol: "/tasarruf#ucuz-yer", ad: "Daha ucuz yerden alsaydın", deger: tl(tas.toplam_tasarruf, false), not: "Son 3 ay" });
+  }
+  if (satirlar.length === 0) return null;
+  return <SatirBaglantilari satirlar={satirlar} etiket="Tasarruf fırsatları" />;
+}
+
+/** Ayarlar listesi gibi dokunulan satırlar: solda ad ve kısa not, sağda değer ve ok. */
+function SatirBaglantilari({ satirlar, etiket }: { satirlar: { yol: string; ad: string; deger?: string; not?: string }[]; etiket: string }) {
   return (
-    <div className="kartlar">
-      {zam && (
-        <Link href="/tasarruf#gizli-zam" className="kart">
-          <span>Gizli zam</span>
-          <strong className="sayi">{zam.olaylar.length === 0 ? "Yok" : `${zam.olaylar.length} ürün`}</strong>
-          {zam.olaylar.length > 0 && <span>Fazladan {tl(zam.toplam_fazladan, false)}</span>}
-        </Link>
-      )}
-      {tas && (
-        <Link href="/tasarruf#ucuz-yer" className="kart">
-          <span>Daha ucuz yerden alsaydın (3 ay)</span>
-          <strong className="sayi">{tl(tas.toplam_tasarruf, false)}</strong>
-        </Link>
-      )}
-    </div>
+    <ul className="satir-listesi" aria-label={etiket}>
+      {satirlar.map((s) => (
+        <li key={s.yol}>
+          <Link href={s.yol}>
+            <span>
+              {s.ad}
+              {s.not && <small>{s.not}</small>}
+            </span>
+            {s.deger && <strong>{s.deger}</strong>}
+            <svg className="ok" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 3l5 5-5 5" /></svg>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function IlkAdimlar() {
   return (
     <section className="ilk-adimlar">
-      <p>İlk fişini ekle, sepetinin ne kadar pahalandığını burada gör.</p>
-      <div className="kartlar">
-        <Link href="/fis-oku" className="kart">
-          <strong>Fiş okut</strong>
-          <span>Fotoğrafını çek</span>
-        </Link>
-        <Link href="/fis-ekle" className="kart">
-          <strong>Elle ekle</strong>
-          <span>Ürün ve tutarı yaz</span>
-        </Link>
-        <Link href="/gecmis#yukle" className="kart">
-          <strong>Toplu yükle</strong>
-          <span>Excel şablonuyla</span>
-        </Link>
-      </div>
+      <p className="ozet-cumle">İlk fişini ekle, sepetinin ne kadar pahalandığını burada gör.</p>
+      <SatirBaglantilari
+        etiket="Fiş ekleme yolları"
+        satirlar={[
+          { yol: "/fis-oku", ad: "Fiş okut", not: "Fotoğrafını çek, ürünler kendiliğinden yazılsın" },
+          { yol: "/fis-ekle", ad: "Elle ekle", not: "Ürün ve tutarı yaz" },
+          { yol: "/gecmis#yukle", ad: "Toplu yükle", not: "Excel şablonuyla çok fiş" },
+        ]}
+      />
       <p className="not">Net bir sonuç için birkaç aylık fiş gerekir.</p>
     </section>
   );
 }
 
-function Ozet({ p }: { p: Pano }) {
-  const d = p.donem_degisimi;
-  if (d.kisisel_yuzde === null) {
-    return <p className="ozet-cumle">Değişim için en az iki ayın fişi gerekiyor. Şu an yalnız {ayAdi(d.bas_ay)} var.</p>;
-  }
-  const sen = (
-    <>
-      Sepetin <strong>{yuzde(Math.abs(d.kisisel_yuzde))} {d.kisisel_yuzde >= 0 ? "pahalandı" : "ucuzladı"}</strong>
-    </>
-  );
-  if (d.resmi_yuzde === null) return <p className="ozet-cumle">{sen}.</p>;
-  const fark = d.kisisel_yuzde - d.resmi_yuzde;
-  const kiyas =
-    Math.abs(fark) < 1
-      ? "resmî gıdayla hemen hemen aynı"
-      : `resmî gıdadan ${yuzde(Math.abs(fark))} puan ${fark > 0 ? "fazla" : "az"}`;
-  return (
-    <p className="ozet-cumle">
-      {sen}, {kiyas}.
-    </p>
-  );
-}
-
 function PanoOzeti({ p }: { p: Pano }) {
   const d = p.donem_degisimi;
-  const kiyas: CubukSatiri[] = [];
-  if (d.kisisel_yuzde !== null) {
-    kiyas.push({ anahtar: "sen", ad: "Senin sepetin", deger: d.kisisel_yuzde, metin: yuzde(d.kisisel_yuzde, true), sinif: "kisisel" });
-  }
-  if (d.resmi_yuzde !== null) {
-    kiyas.push({ anahtar: "resmi", ad: "Resmî gıda", deger: d.resmi_yuzde, metin: yuzde(d.resmi_yuzde, true), sinif: "resmi" });
-  }
-  const harcamalar = p.aylik_harcama.map((a) => a.harcama);
   return (
-    <>
-      <Ozet p={p} />
-      <div className="pano-ust">
-        {kiyas.length > 0 && (
-          <div className="kutucuk">
-            <span>Fiyat değişimi · {ayAdi(d.bas_ay, true)} → {ayAdi(d.son_ay, true)}</span>
-            <YatayCubuklar satirlar={kiyas} etiket="Senin sepetin ile resmî gıda fiyatlarının değişimi" />
-          </div>
-        )}
-        <div className="kutucuk">
-          <span>Harcama</span>
-          <div className="kutucuk-satir">
-            <strong>{tl(p.ozet.harcama, false)}</strong>
-            <Kivrim degerler={harcamalar} etiket="Aylık harcamanın gidişi" />
-          </div>
-          <small>{p.ozet.fis_sayisi} fiş</small>
-        </div>
-      </div>
-
+    <section className="pano-ozet" aria-label="Özet">
+      {d.kisisel_yuzde === null ? (
+        <p className="ozet-cumle">Fiyat değişimi için en az iki ayın fişi gerekiyor. Şu an yalnız {ayAdi(d.bas_ay)} var.</p>
+      ) : (
+        <>
+          <p className="ozet-etiket">
+            {ayAdi(d.bas_ay, true)} ile {ayAdi(d.son_ay, true)} arasında sepetin
+          </p>
+          <p className={`ozet-rakam ${d.kisisel_yuzde > 0 ? "artis" : d.kisisel_yuzde < 0 ? "dusus" : ""}`}>
+            {yuzde(Math.abs(d.kisisel_yuzde))} {d.kisisel_yuzde >= 0 ? "pahalandı" : "ucuzladı"}
+          </p>
+          {d.resmi_yuzde !== null && <p className="ozet-kiyas">{resmiKiyas(d.kisisel_yuzde, d.resmi_yuzde)}</p>}
+        </>
+      )}
+      <p className="ozet-harcama">
+        Bu dönemde {p.ozet.fis_sayisi} fişte {tl(p.ozet.harcama, false)} harcadın.
+      </p>
       {p.uyarilar.length > 0 && (
         <ul className="veri-uyarisi" aria-label="Veri uyarıları">
           {p.uyarilar.map((u) => <li key={u}>{u}</li>)}
         </ul>
       )}
-    </>
+    </section>
   );
+}
+
+function resmiKiyas(sen: number, resmi: number): string {
+  const fark = sen - resmi;
+  const resmiMetin = `Resmî gıda fiyatları ${yuzde(Math.abs(resmi))} ${resmi >= 0 ? "arttı" : "düştü"}`;
+  if (Math.abs(fark) < 1) return `${resmiMetin}, seninkiyle hemen hemen aynı.`;
+  return `${resmiMetin}. Senin sepetin ${yuzde(Math.abs(fark))} puan ${fark > 0 ? "daha fazla" : "daha az"} pahalandı.`;
 }
 
 function PanoIcerik({ p }: { p: Pano }) {
@@ -241,11 +217,6 @@ function PanoIcerik({ p }: { p: Pano }) {
         </section>
       )}
 
-      <section>
-        <h2>Aylık harcama</h2>
-        <Cubuklar veriler={p.aylik_harcama} />
-      </section>
-
       {p.kategoriler.length > 0 && <Kategoriler satirlar={p.kategoriler} />}
 
       <section>
@@ -258,6 +229,11 @@ function PanoIcerik({ p }: { p: Pano }) {
         ) : (
           <UrunDegisimleri urunler={[...p.urunler.artanlar, ...p.urunler.dusenler]} />
         )}
+      </section>
+
+      <section>
+        <h2>Aylık harcama</h2>
+        <Cubuklar veriler={p.aylik_harcama} />
       </section>
     </>
   );
@@ -282,7 +258,7 @@ function Kategoriler({ satirlar }: { satirlar: KategoriSatiri[] }) {
       k.degisim_yuzde !== null ? `fiyatı ${yuzde(k.degisim_yuzde, true)}` : null,
     ]
       .filter(Boolean)
-      .join(" · "),
+      .join(", "),
   }));
   return (
     <section>
@@ -311,7 +287,18 @@ function UrunDegisimleri({ urunler }: { urunler: UrunDegisimi[] }) {
     deger: u.degisim_yuzde,
     metin: yuzde(u.degisim_yuzde, true),
     sinif: u.degisim_yuzde > 0 ? "artis" : u.degisim_yuzde < 0 ? "dusus" : "soluk",
-    ipucu: `${tl(u.ilk_birim_fiyat)} → ${tl(u.son_birim_fiyat)} / ${u.birim} · ${ayAdi(u.ilk_ay, true)} – ${ayAdi(u.son_ay, true)}`,
+    ipucu: `${ayAdi(u.ilk_ay, true)} ${tl(u.ilk_birim_fiyat)}, ${ayAdi(u.son_ay, true)} ${tl(u.son_birim_fiyat)} (${u.birim} başına)`,
   }));
-  return <YatayCubuklar satirlar={satirlar} etiket="Ürün fiyatlarının değişimi" />;
+  const [hepsi, setHepsi] = useState(false);
+  const gosterilen = hepsi ? satirlar : satirlar.slice(0, 5);
+  return (
+    <>
+      <YatayCubuklar satirlar={gosterilen} etiket="Ürün fiyatlarının değişimi" />
+      {satirlar.length > 5 && (
+        <button type="button" className="bag" onClick={() => setHepsi((h) => !h)}>
+          {hepsi ? "Daha az göster" : `${satirlar.length} ürünün hepsini göster`}
+        </button>
+      )}
+    </>
+  );
 }

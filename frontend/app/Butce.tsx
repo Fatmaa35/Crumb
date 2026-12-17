@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ApiHatasi, BaglantiYok, apiJson, jsonGonder, type Butce } from "../lib/api";
 import { ayAdi, sayi, tl } from "../lib/bicim";
 import { kaydet, useKayitli } from "../lib/kayitli";
-import { Halka, type Ton } from "./Gorsel";
+import { Olcer, type Ton } from "./Gorsel";
 
 export function butceDuyur(b: Butce) {
   kaydet("/butce", b);
@@ -80,42 +80,35 @@ export default function ButceKarti() {
   const oran = b.harcanan / b.sinir;
   const tahminOran = b.ay_sonu_tahmini !== null ? b.ay_sonu_tahmini / b.sinir : null;
   const ton: Ton = b.seviye === "asildi" || b.seviye === "asacak" ? "tehlike" : b.seviye === "dikkat" ? "dikkat" : "tamam";
-  const durum = { iyi: "Yolunda", dikkat: "Dikkat", asacak: "Aşabilir", asildi: "Aşıldı", sinir_yok: "" }[b.seviye];
+  const kalan = b.sinir - b.harcanan;
   return (
     <section className={`butce ${b.seviye}`}>
       <div className="baslik-satiri">
         <h2>{ayAdi(b.ay)} bütçesi</h2>
         {!duzenle && <button type="button" className="bag" onClick={ac}>Değiştir</button>}
       </div>
-      <div className="butce-govde">
-        <Halka
-          oran={oran}
-          tahmin={tahminOran}
-          ton={ton}
-          ust={`%${Math.round(oran * 100)}`}
-          alt={durum}
-          etiket={`Sınırın yüzde ${Math.round(oran * 100)} kadarı harcandı${tahminOran !== null ? `, ay sonu tahmini yüzde ${Math.round(tahminOran * 100)}` : ""}. ${durum}.`}
-        />
-        <div className="butce-bilgi">
-          <div>
-            <strong>{tl(b.harcanan, false)}</strong>
-            <span> / {tl(b.sinir, false)}</span>
-          </div>
-          {b.gunluk_kalan !== null && b.gunluk_kalan > 0 && (
-            <div className="butce-gunluk">
-              Günde en çok <strong>{tl(b.gunluk_kalan, false)}</strong>
-            </div>
-          )}
-          {b.mesaj && <p className="not">{b.mesaj}</p>}
-          {tahminOran !== null && tahminOran > oran && (
-            <p className="lejant">
-              <span><i className="nokta-ornek" />Harcanan</span>
-              <span><i className="nokta-ornek soluk" />Ay sonu tahmini</span>
-            </p>
-          )}
-          {eski && <p className="not">Çevrimdışı, kayıtlı durum.</p>}
-        </div>
-      </div>
+      <p className="butce-rakam">
+        {kalan >= 0 ? (
+          <><strong>{tl(kalan, false)}</strong> kaldı</>
+        ) : (
+          <><strong>{tl(-kalan, false)}</strong> aşıldı</>
+        )}
+      </p>
+      <Olcer
+        oran={oran}
+        tahmin={tahminOran}
+        ton={ton}
+        etiket={`Sınırın yüzde ${Math.round(oran * 100)} kadarı harcandı${tahminOran !== null ? `, bu gidişle ay sonunda yüzde ${Math.round(tahminOran * 100)}` : ""}.`}
+      />
+      <p className="butce-alt">
+        <span>{tl(b.harcanan, false)} harcandı</span>
+        <span>Sınır {tl(b.sinir, false)}</span>
+      </p>
+      {b.mesaj && <p className="butce-mesaj">{b.mesaj}</p>}
+      {b.gunluk_kalan !== null && b.gunluk_kalan > 0 && (
+        <p className="not">Ay sonuna kadar günde en çok {tl(b.gunluk_kalan, false)} harcayabilirsin.</p>
+      )}
+      {eski && <p className="not">Çevrimdışı, kayıtlı durum.</p>}
       {duzenle && form}
       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
     </section>

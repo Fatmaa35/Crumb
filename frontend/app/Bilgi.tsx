@@ -1,7 +1,7 @@
 "use client";
 
-// Başlık ve yanında küçük bir "i" düğmesi. Açıklama yalnız düğmeye basılınca görünür, böylece
-// ekranda varsayılan olarak yalnız gerekli bilgi kalır.
+// Başlık ve sağında sessiz bir "Nasıl hesaplanır?" bağlantısı. Açıklama yalnız istenince açılır,
+// böylece ekranda varsayılan olarak yalnız gerekli bilgi kalır.
 
 import { useId, useState, type ReactNode } from "react";
 
@@ -19,32 +19,27 @@ export default function BilgiBaslik({ baslik, seviye = 2, sag, children }: Ozell
   const id = useId();
   const Etiket = `h${seviye}` as "h1" | "h2" | "h3";
   const ad = typeof baslik === "string" ? baslik : "Bu bölüm";
-  const baslikOgesi = (
-    <Etiket>
-      {baslik}
-      <button
-        type="button"
-        className="bilgi-dugme"
-        aria-expanded={acik}
-        aria-controls={id}
-        aria-label={`${ad} hakkında`}
-        title="Nasıl hesaplanıyor?"
-        onClick={() => setAcik((a) => !a)}
-      >
-        i
-      </button>
-    </Etiket>
+  const dugme = (
+    <button
+      type="button"
+      className="bilgi-dugme"
+      aria-expanded={acik}
+      aria-controls={id}
+      aria-label={`${ad}: nasıl hesaplanır`}
+      onClick={() => setAcik((a) => !a)}
+    >
+      {acik ? "Kapat" : "Nasıl hesaplanır?"}
+    </button>
   );
   return (
     <>
-      {sag ? (
-        <div className="baslik-satiri">
-          {baslikOgesi}
+      <div className="baslik-satiri">
+        <Etiket>{baslik}</Etiket>
+        <div className="baslik-sag">
           {sag}
+          {dugme}
         </div>
-      ) : (
-        baslikOgesi
-      )}
+      </div>
       <div id={id} className="bilgi-metni" hidden={!acik}>
         {children}
       </div>

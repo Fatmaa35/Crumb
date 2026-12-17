@@ -1,39 +1,24 @@
 "use client";
 
-// Bir bakışta okunan küçük göstergeler: halka, yatay çubuklar, kıvrım çizgisi ve canlı rozeti.
+// Bir bakışta okunan küçük göstergeler: doluluk çubuğu, yatay çubuklar ve kıvrım çizgisi.
 // Bağımlılık eklememek için düz SVG ve CSS. Renk tek başına anlam taşımaz; her çubuğun yanında değer yazar.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 export type Ton = "normal" | "tamam" | "dikkat" | "tehlike";
 
-/** Oran halkası: bütçe gibi bir sınıra göre doluluk. `tahmin` daha açık renkte arkadan gösterilir. */
-export function Halka({ oran, tahmin, ust, alt, ton = "normal", etiket }: {
+/** Bir sınıra göre doluluk çubuğu. `tahmin` (ör. ay sonu) daha açık renkte arkadan gösterilir. */
+export function Olcer({ oran, tahmin, ton = "normal", etiket }: {
   oran: number;
   tahmin?: number | null;
-  ust: ReactNode;
-  alt?: ReactNode;
   ton?: Ton;
   etiket: string;
 }) {
-  const r = 52;
-  const cevre = 2 * Math.PI * r;
-  const sinirla = (v: number) => Math.max(0, Math.min(v, 1));
-  const dolu = sinirla(oran);
-  const ileri = tahmin == null ? 0 : sinirla(tahmin);
+  const sinirla = (v: number) => Math.max(0, Math.min(v, 1)) * 100;
   return (
-    <div className={`halka ton-${ton}`} role="img" aria-label={etiket}>
-      <svg viewBox="0 0 128 128" aria-hidden="true">
-        <circle cx="64" cy="64" r={r} className="halka-iz" />
-        {ileri > dolu && (
-          <circle cx="64" cy="64" r={r} className="halka-tahmin" strokeDasharray={`${ileri * cevre} ${cevre}`} />
-        )}
-        {dolu > 0 && <circle cx="64" cy="64" r={r} className="halka-dolu" strokeDasharray={`${dolu * cevre} ${cevre}`} />}
-      </svg>
-      <div className="halka-orta">
-        <strong>{ust}</strong>
-        {alt && <span>{alt}</span>}
-      </div>
+    <div className={`olcer ton-${ton}`} role="img" aria-label={etiket}>
+      {tahmin != null && tahmin > oran && <span className="olcer-tahmin" style={{ width: `${sinirla(tahmin)}%` }} />}
+      <span className="olcer-dolu" style={{ width: `${sinirla(oran)}%` }} />
     </div>
   );
 }
@@ -117,23 +102,5 @@ export function Kivrim({ degerler, sinif = "kisisel", etiket }: { degerler: numb
       <path d={d} />
       <circle cx={x(son)} cy={y(degerler[son])} r={2.5} />
     </svg>
-  );
-}
-
-/** Ekranın canlı olduğunu ve en son ne zaman tazelendiğini gösterir. */
-export function CanliRozet({ guncel }: { guncel: Date | null }) {
-  const [, setSimdi] = useState(0);
-  useEffect(() => {
-    const z = window.setInterval(() => setSimdi((x) => x + 1), 30_000);
-    return () => window.clearInterval(z);
-  }, []);
-  if (!guncel) return null;
-  const sn = Math.round((Date.now() - guncel.getTime()) / 1000);
-  const ne = sn < 60 ? "az önce" : sn < 3600 ? `${Math.floor(sn / 60)} dk önce` : `${Math.floor(sn / 3600)} sa önce`;
-  return (
-    <span className="canli-rozet" title="Ekran açıkken kendiliğinden güncellenir">
-      <i aria-hidden="true" />
-      Canlı · {ne}
-    </span>
   );
 }
