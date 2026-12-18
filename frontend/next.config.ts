@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 // Arka ucun adresi. Panel /api/... isteklerini buraya iletir; tarayıcı arka uca doğrudan bağlanmaz.
-const API_URL = process.env.API_URL ?? "http://localhost:8000";
+// Şemasız verilirse (ör. "crumb-api:10000") başına http:// eklenir.
+// Adres derleme sırasında okunur: değiştirirsen paneli yeniden derle.
+const ham = process.env.API_URL ?? "http://localhost:8000";
+const API_URL = /^https?:\/\//.test(ham) ? ham.replace(/\/$/, "") : `http://${ham}`;
 
 const ayar: NextConfig = {
   // `next dev` her açılışta AGENTS.md üretmesin.
