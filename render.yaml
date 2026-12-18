@@ -1,0 +1,34 @@
+# Render Blueprint: Render panelinde New > Blueprint ile bu depoyu seçince iki servis kurulur.
+# Hepsi ücretsiz plan. Veritabanı Render'da değil, Neon'un ücretsiz planında (docs/RENDER.md).
+
+services:
+  # Arka uç (FastAPI). Fiş okuma 512 MB'a sığsın diye fotoğraf 1280 piksele küçültülür.
+  - type: web
+    name: crumb-api
+    runtime: python
+    region: frankfurt
+    plan: free
+    rootDir: backend
+    buildCommand: pip install ".[ocr]"
+    startCommand: crumb veritabani-kur && uvicorn sepet.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /saglik
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: DATABASE_URL      # Neon'daki bağlantı adresi; kurulumda sorulur
+        sync: false
+      - key: OCR_EN_BUYUK_KENAR
+        value: 1280
+      - key: OCR_IS_PARCACIGI
+        value: 1
+
+  # Panel (Next.js). /api isteklerini arka uca iletir. Arka ucun adresi (API_URL) kurulumdan sonra
+  # Render panelinden girilir, çünkü adres ancak servis açılınca belli olur.
+  - type: web
+    name: crumb-panel
+    runtime: node
+    region: frankfurt
+    plan: free
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npm start

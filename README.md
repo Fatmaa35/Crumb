@@ -66,6 +66,7 @@ cd backend && pytest
 
 - [Kullanım ayrıntıları](docs/KULLANIM.md): telefonda kullanım, toplu fiş yükleme, demo veri, ek fiyat serileri, veri kaynakları ve atıflar
 - [Hesap yöntemi](docs/TASARIM.md)
+- [Ücretsiz yayınlama](docs/RENDER.md): Render ve Neon'da kurulum adımları
 - [Veri erişimi](docs/VERI_ERISIMI.md): Migros, A101, BİM ve marketfiyati.org.tr verisi, kullanım koşulları izin vermediği için çekilmez.
 
 Resmî endeks TÜİK'e aittir ve TCMB EVDS üzerinden alınır.
