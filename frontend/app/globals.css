@@ -43,7 +43,7 @@
   --kagit: #fbf8fa;
   --kagit-metin: #2d1230;
   --logo-ana: #2d1230;
-  --logo-vurgu: #d98a1c;
+  --logo-vurgu: #c27812;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -147,7 +147,7 @@ details summary { cursor: pointer; color: var(--vurgu); font-weight: 500; paddin
   -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px);
   border-bottom: 1px solid var(--cizgi);
 }
-.marka { display: flex; align-items: center; gap: 8px; font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.01em; color: var(--metin); text-decoration: none; }
+.marka { display: flex; align-items: center; gap: 10px; font-size: 1.3125rem; font-weight: 700; letter-spacing: -0.01em; color: var(--metin); text-decoration: none; }
 .marka .logo { flex: none; }
 .ust-gezinme { display: flex; gap: 2px; flex: 1; }
 .ust-gezinme a { padding: 6px 10px; border-radius: 8px; color: var(--ikincil); text-decoration: none; font-weight: 500; }

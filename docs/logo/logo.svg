@@ -6,7 +6,7 @@
 <circle cx="12.53" cy="34.02" r="3.85" fill="#2d1230"/>
 <circle cx="14.99" cy="23.47" r="4.19" fill="#2d1230"/>
 <circle cx="22.70" cy="15.86" r="4.53" fill="#2d1230"/>
-<circle cx="33.28" cy="13.54" r="4.86" fill="#d98a1c"/>
-<circle cx="43.46" cy="17.22" r="5.20" fill="#d98a1c"/>
-<polygon points="54.81,14.85 52.98,14.52 51.12,13.55 52.40,11.81 54.10,11.69 55.93,12.84" fill="#d98a1c" stroke="#d98a1c" stroke-width="1.08" stroke-linejoin="round"/>
+<circle cx="33.28" cy="13.54" r="4.86" fill="#c27812"/>
+<circle cx="43.46" cy="17.22" r="5.20" fill="#c27812"/>
+<polygon points="54.81,14.85 52.98,14.52 51.12,13.55 52.40,11.81 54.10,11.69 55.93,12.84" fill="#c27812" stroke="#c27812" stroke-width="1.08" stroke-linejoin="round"/>
 </svg>

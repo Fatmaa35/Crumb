@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw
 PATLICAN = "#2d1230"
 KREM = "#fbf3f8"
 BUGDAY = "#f2a93b"
-BUGDAY_KOYU = "#d98a1c"  # açık zeminde
+BUGDAY_KOYU = "#c27812"  # açık zeminde
 KOK = Path(__file__).resolve().parent.parent
 
 

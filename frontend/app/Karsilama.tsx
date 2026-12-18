@@ -43,7 +43,7 @@ export default function Karsilama() {
       <section className="k-sahne">
         <header className="k-ust">
           <span className="marka">
-            <Logo boyut={32} />
+            <Logo boyut={42} />
             Crumb
           </span>
           <Link href="/giris" className="k-ust-giris">Giriş yap</Link>

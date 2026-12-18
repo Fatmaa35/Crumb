@@ -151,7 +151,7 @@ export default function Ust() {
     <>
       <header className="ust">
         <Link href="/" className="marka">
-          <Logo boyut={28} />
+          <Logo boyut={36} />
           Crumb
         </Link>
         {gezinme && (

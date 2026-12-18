@@ -12,7 +12,7 @@ Noktalardan bir C. Karşılama sayfasındaki noktalı sepetle aynı dil.
 | --- | --- | --- |
 | Patlıcan | `#2d1230` | İkon zemini, açık temada noktalar |
 | Krem | `#fbf3f8` | İkonda ve koyu temada noktalar |
-| Buğday | `#f2a93b` | Vurgu noktaları ve kırıntı (açık zeminde `#d98a1c`) |
+| Buğday | `#f2a93b` | Vurgu noktaları ve kırıntı (açık zeminde `#c27812`) |
 
 Ölçüler 64x64 ızgarada `frontend/scripts/ikon_uret.py` içinde. Betik tüm ikonları (sekme, ana ekran, maskelenebilir, iPhone) ve `frontend/public/logo.svg` dosyasını yeniden üretir:
 
