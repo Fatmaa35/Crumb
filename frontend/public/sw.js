@@ -9,11 +9,11 @@
 //   telefonda durur; bekleyen fişleri IndexedDB tutar (lib/bekleyen.ts).
 //
 // Sürümü değiştirince eski önbellek silinir.
-const SURUM = "v2";
+const SURUM = "v3";
 const KABUK = `sepet-kabuk-${SURUM}`;
 const DURAGAN = `sepet-duragan-${SURUM}`;
 const SAYFALAR = ["/", "/fis-oku", "/fis-ekle", "/liste", "/tasarruf", "/gecmis", "/giris", "/cevrimdisi"];
-const DIGER = ["/manifest.webmanifest", "/ikon/ikon-192.png", "/ikon/ikon-512.png", "/icon.png"];
+const DIGER = ["/manifest.webmanifest", "/ikon/ikon-192.png", "/ikon/ikon-512.png", "/icon.png", "/icon.svg"];
 
 self.addEventListener("install", (olay) => {
   olay.waitUntil(
