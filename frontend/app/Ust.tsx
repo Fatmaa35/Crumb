@@ -47,7 +47,7 @@ function Simge({ ad }: { ad: (typeof SAYFALAR)[number]["simge"] }) {
   );
 }
 
-/** Giriş gerektirmeyen sayfalar. */
+/** Giriş gerektirmeyen sayfalar. Ana sayfa da açık: giriş yoksa karşılama sayfasını gösterir. */
 const ACIK = ["/giris", "/cevrimdisi"];
 
 export default function Ust() {
@@ -64,7 +64,7 @@ export default function Ust() {
   useEffect(() => {
     const o = oturum();
     setAd(o?.ad ?? null);
-    if (!o && !ACIK.includes(yol)) yonlendir.replace(`/giris?sonra=${encodeURIComponent(yol)}`);
+    if (!o && !ACIK.includes(yol) && yol !== "/") yonlendir.replace(`/giris?sonra=${encodeURIComponent(yol)}`);
   }, [yol, yonlendir]);
 
   // Service worker: yalnız üretim sürümünde (geliştirmede önbellek kafa karıştırır).
@@ -143,6 +143,8 @@ export default function Ust() {
   }
 
   const gezinme = ad && !ACIK.includes(yol);
+  // Karşılama sayfasının kendi üst çubuğu var.
+  if (!ad && yol === "/") return null;
 
   return (
     <>
