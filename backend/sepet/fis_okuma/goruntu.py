@@ -21,17 +21,27 @@ class GoruntuHatasi(ValueError):
 
 
 def yukle(veri: bytes) -> np.ndarray:
-    """Fotoğraf baytlarını açar, telefonun EXIF yönünü uygular, BGR döndürür. Açılamayan dosyada GoruntuHatasi verir."""
+    """Fotoğraf baytlarını açar, telefonun EXIF yönünü uygular, BGR döndürür. Açılamayan dosyada GoruntuHatasi verir.
+
+    Büyük fotoğraf açılırken küçültülür: 12-20 MP bir telefon fotoğrafı tam boy açılınca tek başına
+    yüz MB'larca bellek ister. JPEG'de `draft` fotoğrafı 1/2, 1/4 ya da 1/8 boyda açar (yine de
+    hedeften büyük kalır); son küçültme her zaman LANCZOS ile yapılır, okuma doğruluğu değişmez."""
     try:
         img = Image.open(io.BytesIO(veri))
+        if min(img.size) < 200:
+            raise GoruntuHatasi("Görüntü çok küçük; fişi daha yakından çek.")
+        olcek = EN_BUYUK_KENAR / max(img.size)
+        if olcek < 1:
+            hedef = (round(img.width * olcek), round(img.height * olcek))
+            if img.format == "JPEG":
+                img.draft("RGB", hedef)
+            img = img.convert("RGB")
+            img = img.resize(hedef, Image.LANCZOS)
         img = ImageOps.exif_transpose(img).convert("RGB")
+    except GoruntuHatasi:
+        raise
     except Exception as e:  # PIL bozuk dosyada farklı hata türleri atar
         raise GoruntuHatasi("Görüntü açılamadı. JPEG ya da PNG fotoğraf gönder.") from e
-    if min(img.size) < 200:
-        raise GoruntuHatasi("Görüntü çok küçük; fişi daha yakından çek.")
-    olcek = EN_BUYUK_KENAR / max(img.size)
-    if olcek < 1:
-        img = img.resize((round(img.width * olcek), round(img.height * olcek)), Image.LANCZOS)
     return cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
 
 

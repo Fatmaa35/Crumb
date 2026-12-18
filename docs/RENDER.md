@@ -18,6 +18,14 @@ Neon 5 dakika boşta kalınca uyur, ilk sorguda saniyenin altında uyanır; kull
 - Fiş okuma 512 MB belleğe sığsın diye fotoğraf okunmadan önce 1280 piksele küçültülür
   (`OCR_EN_BUYUK_KENAR=1280`). Bellek 760 MB'tan 450 MB'a iniyor; SCU-CENG veri setinden 150 market
   fişinde doğruluk değişmedi (fiyat %88,6 → %88,4, tam doğru fiş %65,3). Aynı anda tek fiş okunur.
+- Bu yetmedi: Render bir kez "exceeded its memory limit" deyip arka ucu yeniden başlattı. Sebepleri ve
+  düzeltmeleri (sunucu gibi çalıştırılıp 12 gerçek fişle, 2000 px ve 20 MP fotoğraflarla ölçüldü):
+  - Telefonun tam boy fotoğrafı (12-20 MP) önce tam boy açılıyordu: tepe 692 MB. Artık JPEG açılırken
+    küçültülüyor.
+  - Okumadan kalan boş bellek geri verilmiyor, süreç okumalarla 290-530 MB'ta kalıyordu. Her okumadan
+    sonra geri veriliyor ve bellek havuzu sayısı sınırlı (`sepet/bellek.py`): okuma sonrası 198 MB.
+  - Dar fişlerde metin bulma adımı fotoğrafı gereksiz büyütüyordu; büyütme 1280 px'le sınırlandı.
+  - Sonuç: tepe en çok 456 MB (önce 477-692 MB). 150 fişte fiyat %89,1, tam doğru fiş %65,3.
 - Fotoğraf Render'daki sunucunda işlenir, başka bir servise gönderilmez.
 - Render'da ücretsiz servislerin Shell'i yoktur; komutları kendi bilgisayarından çalıştırırsın.
 

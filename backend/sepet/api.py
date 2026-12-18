@@ -11,10 +11,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import hesap, iceaktar, servis
+from . import bellek, hesap, iceaktar, servis
 from .ayarlar import ayarlar
 from .modeller import Fis, Kullanici, ResmiSeri
 from .veritabani import oturum
+
+bellek.havuzlari_sinirla()
 
 app = FastAPI(title="Crumb", version="0.4.0")
 app.add_middleware(
@@ -284,7 +286,11 @@ def fis_oku(kisi: Kisi, foto: UploadFile = File(...), s: Session = Depends(oturu
         raise HTTPException(503, "Fiş okuma kurulu değil: backend klasöründe pip install -e '.[ocr]'") from e
     try:
         with _okuma_kilidi:
-            sonuc = okuyucu.fis_oku(veri, ayarlar.ocr_motoru)
+            try:
+                sonuc = okuyucu.fis_oku(veri, ayarlar.ocr_motoru)
+            finally:
+                del veri
+                bellek.geri_ver()
     except goruntu.GoruntuHatasi as e:
         raise HTTPException(422, str(e)) from e
     except motor.MotorYok as e:

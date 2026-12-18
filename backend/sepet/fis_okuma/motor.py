@@ -83,6 +83,20 @@ def _rapidocr():
     })
 
 
+def _metin_bulma_boyu(motor, img: np.ndarray) -> np.ndarray:
+    """Metin bulma (det) adımının fotoğrafı ne kadar büyüteceğini ayarlar; görüntüyü olduğu gibi döndürür.
+
+    RapidOCR'ın varsayılanı fotoğrafı kısa kenarı 736 px olacak kadar büyütür. Dar bir fiş fotoğrafında
+    (ör. 1280x650) bu uzun kenarı 1450 px'e çıkarır ve okuma anındaki belleği 40-50 MB artırır.
+    Burada büyütme, uzun kenar 1280 px'i (ya da zaten daha büyükse kendi boyunu) geçmeyecek kadarla
+    sınırlanır. Küçük fotoğraflar eskisi gibi büyütülür, büyükler eskisi gibi olduğu boyda okunur."""
+    kisa, uzun = sorted(img.shape[:2])
+    oran = min(max(1.0, 736 / kisa), max(uzun, 1280) / uzun)
+    det = motor._load_det_model()
+    det.limit_type, det.limit_side_len = "min", max(round(kisa * oran), 32)
+    return img
+
+
 def rapidocr_yon(goruntu: np.ndarray) -> int:
     """Fotoğrafın kaç derece (saat yönünde) döndürülürse yazının düz okunacağını bulur: 0, 90, 180 ya da 270.
 
@@ -98,7 +112,7 @@ def rapidocr_yon(goruntu: np.ndarray) -> int:
     kucuk = cv2.resize(goruntu, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA) if olcek < 1 else goruntu
 
     def kutular(img: np.ndarray) -> list[np.ndarray]:
-        sonuc = motor(img, use_det=True, use_cls=False, use_rec=False)
+        sonuc = motor(_metin_bulma_boyu(motor, img), use_det=True, use_cls=False, use_rec=False)
         return [] if getattr(sonuc, "boxes", None) is None else [np.asarray(k, dtype=np.float32) for k in sonuc.boxes]
 
     def boyutlar(k: np.ndarray) -> tuple[float, float]:
@@ -129,7 +143,8 @@ def rapidocr_yon(goruntu: np.ndarray) -> int:
 
 def rapidocr_oku(gri: np.ndarray) -> list[Satir]:
     # Ayarlar motorda kalıcıdır (yön bulma yalnız algılama ister); bu yüzden üçü de açıkça verilir.
-    sonuc = _rapidocr()(gri, use_det=True, use_cls=True, use_rec=True)
+    motor = _rapidocr()
+    sonuc = motor(_metin_bulma_boyu(motor, gri), use_det=True, use_cls=True, use_rec=True)
     if sonuc.boxes is None:
         return []
     return _satirlara_grupla(list(zip(sonuc.boxes, sonuc.txts, sonuc.scores)))
