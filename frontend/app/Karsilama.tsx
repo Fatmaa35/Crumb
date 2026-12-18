@@ -1,7 +1,26 @@
+"use client";
+
 // Giriş yapmamış kişiyi karşılayan sayfa: ne işe yaradığı, nasıl çalıştığı ve hesap açma.
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import NoktaSepet from "./NoktaSepet";
+import { KURULUM_GOSTER, kuruluMu } from "./Kurulum";
+
+/** Kurulum kartını kapatan kişi için kalıcı yol. Uygulama zaten kuruluysa görünmez. */
+function TelefonaKur() {
+  const [goster, setGoster] = useState(false);
+  useEffect(() => setGoster(!kuruluMu()), []);
+  if (!goster) return null;
+  return (
+    <p>
+      Crumb&apos;ı telefonuna uygulama gibi kurabilirsin.{" "}
+      <button type="button" className="bag k-alt-bag" onClick={() => window.dispatchEvent(new Event(KURULUM_GOSTER))}>
+        Nasıl kurulur?
+      </button>
+    </p>
+  );
+}
 
 const ADIMLAR = [
   { ad: "Fişin fotoğrafını çek", not: "Crumb ürün adlarını ve fiyatları okur. Kaydetmeden önce sen kontrol edersin." },
@@ -79,6 +98,7 @@ export default function Karsilama() {
 
       <footer className="k-alt">
         <p>Fişlerin yalnız senin hesabında görünür. Resmî gıda endeksi TÜİK&apos;in, TCMB EVDS üzerinden alınır.</p>
+        <TelefonaKur />
       </footer>
     </div>
   );

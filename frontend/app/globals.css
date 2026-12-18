@@ -521,3 +521,36 @@ main:has(> .karsilama) { max-width: none; padding: 0; }
 
 .k-alt { max-width: var(--k-genislik); margin: 0 auto; padding: 28px 20px calc(40px + env(safe-area-inset-bottom)); font-size: 14px; color: var(--ikincil); }
 .k-alt p { margin: 0; max-width: 60ch; }
+
+/* Ana ekrana ekle kartı (Kurulum.tsx). Telefonda alt gezinmenin üstünde, geniş ekranda sağ altta. */
+.kurulum {
+  position: fixed; z-index: 20; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+  max-width: 440px; margin: 0 auto;
+  display: flex; align-items: flex-start; gap: 14px; padding: 16px;
+  background: var(--yuzey); color: var(--metin);
+  border: 1px solid var(--cizgi); border-radius: 18px;
+  box-shadow: 0 18px 40px -16px rgb(45 18 48 / 0.4);
+  animation: kurulum-gir 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-color-scheme: dark) { .kurulum { background: var(--yuzey-2); box-shadow: 0 18px 40px -16px rgb(0 0 0 / 0.7); } }
+@media (max-width: 720px) { body:has(.alt-gezinme) .kurulum { bottom: calc(80px + env(safe-area-inset-bottom)); } }
+@media (min-width: 721px) { .kurulum { left: auto; right: 24px; bottom: 24px; margin: 0; width: 380px; } }
+.kurulum img { flex: none; border-radius: 11px; }
+.kurulum-govde { min-width: 0; }
+.kurulum h2 { margin: 2px 0 4px; font-size: 1.0625rem; }
+.kurulum p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ikincil); }
+.kurulum p .simge { vertical-align: -4px; color: var(--vurgu); }
+.kurulum .kurulum-not { margin-top: 8px; font-size: 13px; }
+.kurulum-adimlar { margin: 12px 0 0; padding: 0; list-style: none; counter-reset: adim; display: grid; gap: 8px; font-size: 14px; }
+.kurulum-adimlar li { counter-increment: adim; display: flex; align-items: center; gap: 10px; }
+.kurulum-adimlar li::before {
+  content: counter(adim); flex: none; display: grid; place-items: center; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--vurgu-acik); color: var(--vurgu); font-size: 12px; font-weight: 600;
+}
+.kurulum-adimlar span { display: inline-flex; align-items: center; gap: 6px; }
+.kurulum-adimlar .simge { color: var(--vurgu); }
+.kurulum-eylemler { display: flex; align-items: center; gap: 18px; margin-top: 14px; }
+.kurulum-eylemler .ana-dugme { padding: 0 18px; }
+@keyframes kurulum-gir { from { transform: translateY(16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .kurulum { animation: none; } }
+.k-alt .k-alt-bag { padding: 0; font-size: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; }

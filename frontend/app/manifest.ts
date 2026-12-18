@@ -8,6 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Kendi fişlerinden kişisel market sepeti enflasyonu, gizli zamlar, alışveriş listesi ve bütçe",
     lang: "tr",
     dir: "ltr",
+    id: "/",
     start_url: "/",
     scope: "/",
     display: "standalone",
