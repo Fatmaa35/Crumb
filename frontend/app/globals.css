@@ -7,7 +7,7 @@
  * - Hareket yalnız kullanıcı bir şey yapınca (açma, işaretleme). Tek istisna karşılama sayfasındaki
  *   noktalı sepet: açılışta bir kez kurulur, sonra yavaşça döner; hareketi azalt ayarında durur.
  * - Başlıklar ve büyük rakamlar Familjen Grotesk, metin IBM Plex Sans.
- * - Marka renkleri uygulama simgesinden: koyu patlıcan zemin, açık sepet, buğday sarısı fiyat çizgisi.
+ * - Marka renkleri: koyu patlıcan zemin, açık noktalar, buğday sarısı vurgu. Logo noktalardan bir C (app/Logo.tsx).
  */
 :root {
   color-scheme: light;
@@ -42,10 +42,14 @@
   --nokta-cizgi: #f2a93b;
   --kagit: #fbf8fa;
   --kagit-metin: #2d1230;
+  --logo-ana: #2d1230;
+  --logo-vurgu: #d98a1c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
+    --logo-ana: #fbf3f8;
+    --logo-vurgu: #f2a93b;
     --zemin: #161117;
     --yuzey: #161117;
     --yuzey-2: #241d26;
@@ -144,7 +148,7 @@ details summary { cursor: pointer; color: var(--vurgu); font-weight: 500; paddin
   border-bottom: 1px solid var(--cizgi);
 }
 .marka { display: flex; align-items: center; gap: 8px; font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.01em; color: var(--metin); text-decoration: none; }
-.marka img { border-radius: 7px; }
+.marka .logo { flex: none; }
 .ust-gezinme { display: flex; gap: 2px; flex: 1; }
 .ust-gezinme a { padding: 6px 10px; border-radius: 8px; color: var(--ikincil); text-decoration: none; font-weight: 500; }
 .ust-gezinme a:hover { color: var(--metin); }
@@ -437,7 +441,7 @@ main:has(> .karsilama) { max-width: none; padding: 0; }
 .karsilama { --k-genislik: 1120px; }
 .k-sahne { background: var(--patlican); color: var(--patlican-metin); padding-top: env(safe-area-inset-top); }
 .k-ust { display: flex; align-items: center; justify-content: space-between; max-width: var(--k-genislik); margin: 0 auto; padding: 14px 20px; }
-.k-ust .marka { color: var(--patlican-metin); }
+.k-ust .marka { color: var(--patlican-metin); --logo-ana: var(--patlican-metin); --logo-vurgu: var(--bugday); }
 .k-ust-giris {
   display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 10px;
   border: 1px solid rgb(251 243 248 / 0.28); color: var(--patlican-metin); text-decoration: none; font-weight: 500;

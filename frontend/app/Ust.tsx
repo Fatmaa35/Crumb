@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import Logo from "./Logo";
 import { api, apiJson, oturum, oturumKapat, type Butce } from "../lib/api";
 import { bugun } from "../lib/bicim";
 import { bekleyenFisler, bekleyenFotolar, bekleyenleriGonder } from "../lib/bekleyen";
@@ -150,7 +151,7 @@ export default function Ust() {
     <>
       <header className="ust">
         <Link href="/" className="marka">
-          <img src="/ikon/ikon-192.png" alt="" width={24} height={24} />
+          <Logo boyut={28} />
           Crumb
         </Link>
         {gezinme && (

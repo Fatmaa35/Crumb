@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import Logo from "./Logo";
 import NoktaSepet from "./NoktaSepet";
 import { KURULUM_GOSTER, kuruluMu } from "./Kurulum";
 
@@ -42,7 +43,7 @@ export default function Karsilama() {
       <section className="k-sahne">
         <header className="k-ust">
           <span className="marka">
-            <img src="/ikon/ikon-192.png" alt="" width={28} height={28} />
+            <Logo boyut={32} />
             Crumb
           </span>
           <Link href="/giris" className="k-ust-giris">Giriş yap</Link>
