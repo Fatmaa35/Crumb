@@ -75,7 +75,12 @@ def _rapidocr():
         from rapidocr import RapidOCR
     except ImportError as e:
         raise MotorYok("rapidocr kurulu değil: pip install -e '.[ocr]'") from e
-    return RapidOCR(params={"Global.log_level": "warning"})
+    from ..ayarlar import ayarlar
+
+    return RapidOCR(params={
+        "Global.log_level": "warning",
+        "EngineConfig.onnxruntime.intra_op_num_threads": ayarlar.ocr_is_parcacigi,
+    })
 
 
 def rapidocr_yon(goruntu: np.ndarray) -> int:

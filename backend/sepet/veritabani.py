@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from .ayarlar import ayarlar
 from .modeller import KAYNAK_KISITI, Taban
 
-motor = create_engine(ayarlar.database_url)
+# Neon gibi boşta uyuyan veritabanları bağlantıyı kapatır; kullanmadan önce yoklanır.
+motor = create_engine(ayarlar.database_url, pool_pre_ping=True)
 OturumYap = sessionmaker(motor, expire_on_commit=False)
 
 

@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,11 +23,26 @@ class Ayarlar(BaseSettings):
     cors_kaynaklari: str = "http://localhost:3000"
     # Fiş fotoğrafı okuma: rapidocr (varsayılan) ya da tesseract. İkisi de bilgisayarda yerel çalışır.
     ocr_motoru: str = "rapidocr"
+    # Okumadan önce fotoğrafın uzun kenarı en çok bu kadar piksele küçültülür. 512 MB bellekli bir
+    # sunucuda 1280 kullan: bellek 760 MB'tan 450 MB'a iner, okuma doğruluğu değişmez (docs/RENDER.md).
+    ocr_en_buyuk_kenar: int = 2000
+    # OCR'ın kullanacağı iş parçacığı sayısı. -1: makinedeki bütün çekirdekler.
+    ocr_is_parcacigi: int = -1
     # Panelden yeni hesap açılabilsin mi. Ev halkının hesapları açıldıktan sonra false yap;
     # o zaman yeni hesap yalnız komut satırından açılır: sepet kullanici-ekle <ad>
     kayit_acik: bool = True
     # "Bugün" bu saat diliminde hesaplanır (bütçe ve alışveriş listesi).
     saat_dilimi: str = "Europe/Istanbul"
+
+    @field_validator("database_url")
+    @classmethod
+    def _surucu_ekle(cls, url: str) -> str:
+        """Render ve benzerleri adresi postgres:// ya da postgresql:// diye verir; SQLAlchemy'nin
+        psycopg 3 sürücüsünü kullanması için postgresql+psycopg:// yapılır."""
+        for onek in ("postgres://", "postgresql://"):
+            if url.startswith(onek):
+                return "postgresql+psycopg://" + url[len(onek):]
+        return url
 
 
 ayarlar = Ayarlar()

@@ -10,7 +10,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-EN_BUYUK_KENAR = 2000  # daha büyük fotoğraflar küçültülür; hız için
+from ..ayarlar import ayarlar
+
+# Daha büyük fotoğraflar küçültülür; hız ve bellek için (OCR_EN_BUYUK_KENAR).
+EN_BUYUK_KENAR = ayarlar.ocr_en_buyuk_kenar
 
 
 class GoruntuHatasi(ValueError):

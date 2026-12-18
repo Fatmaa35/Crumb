@@ -1,3 +1,4 @@
+import threading
 import time
 from collections import defaultdict, deque
 from datetime import date
@@ -265,6 +266,11 @@ def fis_yukle(
     return ozet
 
 
+# Aynı anda tek fiş okunur. Okuma birkaç yüz MB bellek ister; iki okuma üst üste binerse küçük
+# bir sunucunun belleği yetmez.
+_okuma_kilidi = threading.Lock()
+
+
 @app.post("/fis-oku")
 def fis_oku(kisi: Kisi, foto: UploadFile = File(...), s: Session = Depends(oturum)) -> dict:
     """Fiş fotoğrafını okur ve satırları ONAY İÇİN döndürür; hiçbir şey kaydetmez.
@@ -277,7 +283,8 @@ def fis_oku(kisi: Kisi, foto: UploadFile = File(...), s: Session = Depends(oturu
     except ImportError as e:
         raise HTTPException(503, "Fiş okuma kurulu değil: backend klasöründe pip install -e '.[ocr]'") from e
     try:
-        sonuc = okuyucu.fis_oku(veri, ayarlar.ocr_motoru)
+        with _okuma_kilidi:
+            sonuc = okuyucu.fis_oku(veri, ayarlar.ocr_motoru)
     except goruntu.GoruntuHatasi as e:
         raise HTTPException(422, str(e)) from e
     except motor.MotorYok as e:
