@@ -1,0 +1,2080 @@
+diff --git a/backend/olcum/gercek.py b/backend/olcum/gercek.py
+new file mode 100644
+index 0000000..c38f429
+--- /dev/null
++++ b/backend/olcum/gercek.py
+@@ -0,0 +1,198 @@
++"""Fiş okumanın doğruluğunu gerçek fiş fotoğraflarıyla ölçer.
++
++Kullanım (backend klasöründen):
++    python -m olcum.gercek                 # tests/veri/gercek_fisler içindeki fotoğraflar
++    python -m olcum.gercek --bozuk         # ayrıca telefonla çekilmiş gibi bozulmuş kopyalar
++    python -m olcum.gercek --ham           # OCR'ın okuduğu satırları da yazdır
++
++Beklenen değerler tests/veri/gercek_fisler/beklenen.json dosyasındadır. Her fiş için sayılanlar:
++- fiyat: tutarı fiş satırından kuruşu kuruşuna doğru okunan ürün (TOPLAM'dan hesaplananlar sayılmaz),
++- ad: ürün adının okunabilen kısmı adın içinde birebir geçiyor mu (Türkçe harfler katlanarak, boşluksuz),
++- benzerlik: ad karakter benzerliği ortalaması,
++- miktar: tartılan ya da adetli üründe kilo/adet doğru mu,
++- fazla: fişte olmayan, uydurulmuş ürün satırı,
++- tarih, zincir, TOPLAM.
++
++Bozulmuş kopyalar fotoğrafı döndürür, perspektif verir, koyu bir zemine koyar, küçültür, gölge ve
++JPEG kaybı ekler. Bunlar gerçek telefon çekimine yakınlık içindir, gerçek fotoğrafın yerini tutmaz.
++"""
++
++import argparse
++import difflib
++import json
++from datetime import date
++from pathlib import Path
++
++import cv2
++import numpy as np
++
++from sepet.fis_okuma.ayristir import _sade
++from sepet.fis_okuma.okuyucu import fis_oku
++
++KLASOR = Path(__file__).resolve().parents[1] / "tests" / "veri" / "gercek_fisler"
++
++
++def _katla(metin: str) -> str:
++    return "".join(c for c in _sade(metin) if c.isalnum())
++
++
++def kismi_benzerlik(beklenen: str, okunan: str) -> float:
++    """Beklenen adın okunan ad içindeki en iyi eşleşen parçaya benzerliği (önekler bulanık olabilir)."""
++    b, o = _katla(beklenen), _katla(okunan)
++    if not b or not o:
++        return 0.0
++    if b in o:
++        return 1.0
++    en_iyi = 0.0
++    for i in range(max(len(o) - len(b), 0) + 1):
++        en_iyi = max(en_iyi, difflib.SequenceMatcher(None, b, o[i:i + len(b)]).ratio())
++    return en_iyi
++
++
++def esle(beklenen: list[dict], okunan: list) -> list[tuple[dict, object | None]]:
++    """Sıra korunarak en iyi eşleştirme (dinamik programlama): ad benzerliği ve tutar uyumu birlikte."""
++    def puan(b, o) -> float:
++        p = kismi_benzerlik(b["ad"], o.urun) + (0.5 if abs(o.tutar - b["tutar"]) < 0.005 else 0)
++        return p if p >= 0.6 else -1.0
++
++    n, m = len(beklenen), len(okunan)
++    tablo = [[0.0] * (m + 1) for _ in range(n + 1)]
++    for i in range(n - 1, -1, -1):
++        for k in range(m - 1, -1, -1):
++            p = puan(beklenen[i], okunan[k])
++            tablo[i][k] = max(tablo[i + 1][k], tablo[i][k + 1], p + tablo[i + 1][k + 1] if p > 0 else -1.0)
++    sonuc, i, k = [], 0, 0
++    while i < n:
++        if k < m:
++            p = puan(beklenen[i], okunan[k])
++            if p > 0 and abs(tablo[i][k] - (p + tablo[i + 1][k + 1])) < 1e-9:
++                sonuc.append((beklenen[i], okunan[k]))
++                i, k = i + 1, k + 1
++                continue
++            if abs(tablo[i][k] - tablo[i][k + 1]) < 1e-9 and tablo[i][k] != tablo[i + 1][k]:
++                k += 1
++                continue
++        sonuc.append((beklenen[i], None))
++        i += 1
++    return sonuc
++
++
++def puanla(fis, beklenen: dict) -> dict:
++    eslesme = esle(beklenen["satirlar"], fis.satirlar)
++    eslesen = [(b, o) for b, o in eslesme if o is not None]
++    hesaplanan = lambda o: any("hesaplandı" in u for u in o.uyarilar)  # noqa: E731
++    miktarli = [(b, o) for b, o in eslesme if "miktar" in b]
++
++    def miktar_dogru(b, o) -> bool:
++        if o is None:
++            return False
++        if b["birim"] == "kg":
++            return o.birim == "kg" and abs(o.paket_miktari - b["miktar"]) < 1e-3
++        return abs(o.adet - b["miktar"]) < 1e-6
++
++    tarih = date.fromisoformat(beklenen["tarih"]) if beklenen["tarih"] else None
++    return {
++        "urun": len(beklenen["satirlar"]),
++        "bulunan": len(eslesen),
++        "fazla": len(fis.satirlar) - len(eslesen),
++        "fiyat": sum(abs(o.tutar - b["tutar"]) < 0.005 and not hesaplanan(o) for b, o in eslesen),
++        "ad": sum(kismi_benzerlik(b["ad"], o.urun) == 1.0 for b, o in eslesen),
++        "benzerlik": sum(kismi_benzerlik(b["ad"], o.urun) for b, o in eslesen) / len(beklenen["satirlar"]),
++        "miktarli": len(miktarli),
++        "miktar": sum(miktar_dogru(b, o) for b, o in miktarli),
++        "tarih": fis.tarih == tarih,
++        "zincir": fis.zincir == beklenen["zincir"],
++        "toplam": fis.toplam == beklenen["toplam"],
++        "eslesme": eslesme,
++    }
++
++
++# --- telefonla çekilmiş gibi bozma -------------------------------------------------------------
++
++def _zemine_koy(bgr: np.ndarray, koseler: np.ndarray, boyut: tuple[int, int], tohum: int) -> np.ndarray:
++    h, w = bgr.shape[:2]
++    rng = np.random.default_rng(tohum)
++    zemin = rng.integers(40, 110, size=(boyut[1] // 16 + 1, boyut[0] // 16 + 1, 3), dtype=np.uint8)
++    zemin = cv2.resize(zemin, boyut, interpolation=cv2.INTER_CUBIC)
++    kaynak = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
++    M = cv2.getPerspectiveTransform(kaynak, np.float32(koseler))
++    fis = cv2.warpPerspective(bgr, M, boyut, flags=cv2.INTER_CUBIC)
++    maske = cv2.warpPerspective(np.full((h, w), 255, np.uint8), M, boyut)
++    return np.where(maske[..., None] > 0, fis, zemin)
++
++
++def bozulmuslar(bgr: np.ndarray) -> dict[str, np.ndarray]:
++    h, w = bgr.shape[:2]
++    W, H = int(w * 1.6), int(h * 1.35)
++    ox, oy = (W - w) / 2, (H - h) / 2
++
++    def dondur(aci: float) -> np.ndarray:
++        merkez = np.array([W / 2, H / 2])
++        r = np.deg2rad(aci)
++        R = np.array([[np.cos(r), -np.sin(r)], [np.sin(r), np.cos(r)]])
++        k = np.array([[ox, oy], [ox + w, oy], [ox + w, oy + h], [ox, oy + h]]) * 0.9 + merkez * 0.1
++        return (k - merkez) @ R.T + merkez
++
++    sonuc = {
++        "zemin_don4": _zemine_koy(bgr, dondur(4), (W, H), 1),
++        "zemin_don-8": _zemine_koy(bgr, dondur(-8), (W, H), 2),
++        "perspektif": _zemine_koy(
++            bgr, np.array([[ox + 0.08 * w, oy], [ox + 0.92 * w, oy + 0.03 * h], [ox + w, oy + h], [ox, oy + 0.97 * h]]),
++            (W, H), 3),
++    }
++    kucuk = cv2.resize(bgr, None, fx=0.7, fy=0.7, interpolation=cv2.INTER_AREA)
++    sonuc["kucuk"] = kucuk
++    golge = np.linspace(0.45, 1.0, w)[None, :, None] * np.linspace(1.0, 0.8, h)[:, None, None]
++    sonuc["golge"] = np.clip(bgr * golge, 0, 255).astype(np.uint8)
++    _, jpg = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 30])
++    sonuc["jpeg30"] = cv2.imdecode(jpg, cv2.IMREAD_COLOR)
++    return sonuc
++
++
++def _bayt(bgr: np.ndarray) -> bytes:
++    return cv2.imencode(".png", bgr)[1].tobytes()
++
++
++def ozet_satiri(ad: str, p: dict, sure: float) -> str:
++    return (f"{ad:28} fiyat {p['fiyat']:2}/{p['urun']:<2} ad {p['ad']:2}/{p['urun']:<2} "
++            f"benzerlik {p['benzerlik']:.2f}  miktar {p['miktar']}/{p['miktarli']}  fazla {p['fazla']}  "
++            f"tarih {'+' if p['tarih'] else '-'} zincir {'+' if p['zincir'] else '-'} "
++            f"TOPLAM {'+' if p['toplam'] else '-'}  {sure:.1f} sn")
++
++
++def main(argv: list[str] | None = None) -> None:
++    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    ap.add_argument("--klasor", type=Path, default=KLASOR)
++    ap.add_argument("--bozuk", action="store_true", help="bozulmuş kopyaları da ölç")
++    ap.add_argument("--ham", action="store_true", help="OCR satırlarını ve eşleşmeleri yazdır")
++    ap.add_argument("--motor", default="rapidocr")
++    args = ap.parse_args(argv)
++
++    beklenenler = json.loads((args.klasor / "beklenen.json").read_text(encoding="utf-8"))
++    toplam = {"fiyat": 0, "ad": 0, "urun": 0, "miktar": 0, "miktarli": 0, "fazla": 0}
++    for dosya, beklenen in beklenenler.items():
++        if dosya.startswith("_"):
++            continue
++        veri = (args.klasor / dosya).read_bytes()
++        denemeler = {dosya: veri}
++        if args.bozuk:
++            bgr = cv2.imdecode(np.frombuffer(veri, np.uint8), cv2.IMREAD_COLOR)
++            denemeler |= {f"{dosya}:{ad}": _bayt(g) for ad, g in bozulmuslar(bgr).items()}
++        for ad, v in denemeler.items():
++            sonuc = fis_oku(v, args.motor)
++            p = puanla(sonuc.fis, beklenen)
++            print(ozet_satiri(ad, p, sonuc.sure_sn))
++            for k in toplam:
++                toplam[k] += p[k]
++            if args.ham:
++                for s in sonuc.ham_satirlar:
++                    print("    |", s)
++                for b, o in p["eslesme"]:
++                    durum = "YOK" if o is None else f"{o.urun!r} {o.tutar:.2f} {o.birim} {o.adet}x{o.paket_miktari}"
++                    print(f"    {b['ad']:24} {b['tutar']:6.2f} -> {durum}")
++    print(f"\nTOPLAM: fiyat {toplam['fiyat']}/{toplam['urun']}  ad {toplam['ad']}/{toplam['urun']}  "
++          f"miktar {toplam['miktar']}/{toplam['miktarli']}  fazla {toplam['fazla']}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/backend/olcum/veriseti.py b/backend/olcum/veriseti.py
+new file mode 100644
+index 0000000..923a36a
+--- /dev/null
++++ b/backend/olcum/veriseti.py
+@@ -0,0 +1,202 @@
++"""Fiş okumayı açık bir gerçek fiş veri setiyle ölçer: SCU-CENG Receipt-Dataset (MIT lisanslı,
++Türkiye'de telefonla çekilmiş 1.068 fiş fotoğrafı ve her fişin firma, tarih, toplam ve ürün tutarları).
++
++Veri seti depoya konmaz; ayrıca indirilir:
++    git clone --depth 1 https://github.com/SCU-CENG/Receipt-Dataset ../receipt-dataset
++
++Kullanım (backend klasöründen):
++    python -m olcum.veriseti ../receipt-dataset                 # klasördeki bütün fotoğraflar
++    python -m olcum.veriseti ../receipt-dataset --market --adet 150 --is 4
++
++Fişler kimliğe göre ikiye ayrılır: kimliği 3'e tam bölünenler 'ayrık' kümedir. Geliştirme sırasında
++yalnız 'gelistirme' kümesine bakılır; ayrık küme, yapılan iyileştirmelerin bu fişlere özel
++kalmadığını göstermek içindir.
++
++Sayılanlar:
++- fiyat: veri setindeki ürün tutarı fişten kuruşu kuruşuna okunan ürün oranı (sıra korunarak eşlenir),
++- fazla: veri setinde olmayan, uydurulmuş ürün satırı,
++- toplam / tarih / zincir: fişteki TOPLAM, tarih ve market zinciri,
++- tam doğru fiş: bütün ürün tutarları doğru, fazla satır yok ve TOPLAM doğru.
++
++Veri setinin etiketleri de elle yazılmıştır ve yer yer hatalıdır; sonuçlar yaklaşık bir ölçüdür.
++"""
++
++import argparse
++import json
++import random
++import re
++import statistics
++from concurrent.futures import ProcessPoolExecutor
++from datetime import date
++from pathlib import Path
++
++from sepet.fis_okuma.ayristir import _sade
++from sepet.fis_okuma.okuyucu import fis_oku
++
++from .gercek import kismi_benzerlik
++
++_MARKET = re.compile(r"market|g[ıi]da|m[ıi]gros|b[ıi]m\b|b[ıi]m b|a101|yen[ıi] ma[gğ]aza|[şs]ok |carrefour|hakmar|"
++                     r"tar[ıi]m kred|macro|bakkal|onur|f[ıi]le\b", re.IGNORECASE)
++_ZINCIR = [("SOK MARKET", "ŞOK"), ("BIM", "BİM"), ("A101", "A101"), ("YENI MAGAZA", "A101"), ("MIGROS", "Migros"),
++           ("CARREFOUR", "CarrefourSA"), ("MACROCENTER", "Macrocenter"), ("TARIM KREDI", "Tarım Kredi"),
++           ("HAKMAR", "Hakmar"), ("METRO", "Metro"), ("FILE", "File")]
++
++
++def _tutar(metin: str) -> float | None:
++    try:
++        return round(float(str(metin).replace(",", ".")), 2)
++    except ValueError:
++        return None
++
++
++def beklenen_zincir(firma: str) -> str | None:
++    sade = _sade(firma)
++    for anahtar, ad in _ZINCIR:
++        if re.search(rf"(?<![A-Z]){anahtar}", sade):
++            return ad
++    return None
++
++
++def esle_tutar(beklenen: list[dict], okunan: list) -> list[tuple[dict, object | None]]:
++    """Sıra korunarak en iyi eşleşme: tutar uyuşması ağır basar, ad benzerliği eşitliği bozar."""
++    def puan(b, o) -> float:
++        p = (1.0 if b["tutar"] is not None and abs(o.tutar - b["tutar"]) < 0.005 else 0.0)
++        p += 0.5 * kismi_benzerlik(b["ad"], o.urun)
++        return p if p >= 0.4 else -1.0
++
++    n, m = len(beklenen), len(okunan)
++    t = [[0.0] * (m + 1) for _ in range(n + 1)]
++    for i in range(n - 1, -1, -1):
++        for k in range(m - 1, -1, -1):
++            p = puan(beklenen[i], okunan[k])
++            t[i][k] = max(t[i + 1][k], t[i][k + 1], p + t[i + 1][k + 1] if p > 0 else -1.0)
++    sonuc, i, k = [], 0, 0
++    while i < n:
++        if k < m:
++            p = puan(beklenen[i], okunan[k])
++            if p > 0 and abs(t[i][k] - (p + t[i + 1][k + 1])) < 1e-9:
++                sonuc.append((beklenen[i], okunan[k]))
++                i, k = i + 1, k + 1
++                continue
++            if abs(t[i][k] - t[i][k + 1]) < 1e-9 and t[i][k] != t[i + 1][k]:
++                k += 1
++                continue
++        sonuc.append((beklenen[i], None))
++        i += 1
++    return sonuc
++
++
++def _etiket(json_yolu: Path) -> dict:
++    a = json.loads(json_yolu.read_text(encoding="utf-8"))
++    try:
++        g, ay, y = a.get("date", "").split("-")
++        tarih = date(int(y), int(ay), int(g))
++    except ValueError:
++        tarih = None
++    return {
++        "firma": a.get("company", ""),
++        "tarih": tarih,
++        "toplam": _tutar(a.get("total_amount", "")),
++        "satirlar": _indirimleri_birlestir(
++            [{"ad": u.get("name", ""), "tutar": _tutar(u.get("amount", ""))} for u in a.get("item_list") or []]
++        ),
++    }
++
++
++def _indirimleri_birlestir(satirlar: list[dict]) -> list[dict]:
++    """Veri seti indirimleri ayrı, eksi tutarlı satır olarak yazıyor; Crumb ise indirimi bir önceki
++    ürünün tutarından düşüyor. Karşılaştırma için etiketteki indirim de önceki ürüne katılır."""
++    sonuc: list[dict] = []
++    for s in satirlar:
++        if s["tutar"] is not None and s["tutar"] < 0 and sonuc and sonuc[-1]["tutar"] is not None:
++            sonuc[-1] = {**sonuc[-1], "tutar": round(sonuc[-1]["tutar"] + s["tutar"], 2)}
++        else:
++            sonuc.append(s)
++    return sonuc
++
++
++def bir_fis(arg: tuple[str, str, str]) -> dict:
++    kimlik, resim, etiket_yolu = arg
++    e = _etiket(Path(etiket_yolu))
++    try:
++        s = fis_oku(Path(resim).read_bytes())
++    except Exception as hata:  # bozuk fotoğraf: ölçümü durdurmasın
++        return {"kimlik": kimlik, "hata": str(hata)}
++    fis = s.fis
++    eslesme = esle_tutar(e["satirlar"], fis.satirlar)
++    eslesen = [(b, o) for b, o in eslesme if o is not None]
++    fiyat = sum(b["tutar"] is not None and abs(o.tutar - b["tutar"]) < 0.005 for b, o in eslesen)
++    fazla = len(fis.satirlar) - len(eslesen)
++    toplam = e["toplam"] is not None and fis.toplam is not None and abs(fis.toplam - e["toplam"]) < 0.005
++    return {
++        "kimlik": kimlik, "urun": len(e["satirlar"]), "fiyat": fiyat, "fazla": fazla, "toplam": toplam,
++        "toplam_tutuyor": bool(fis.toplam_tutuyor),
++        "tarih": e["tarih"] is not None and fis.tarih == e["tarih"],
++        "zincir_beklenen": beklenen_zincir(e["firma"]), "zincir": fis.zincir,
++        "tam": fiyat == len(e["satirlar"]) and fazla == 0 and toplam,
++        "sure": s.sure_sn,
++        "ayrinti": [(b["ad"], b["tutar"], None if o is None else (o.urun, o.tutar)) for b, o in eslesme],
++        "ham": s.ham_satirlar,
++    }
++
++
++def ozet(sonuclar: list[dict]) -> dict:
++    s = [x for x in sonuclar if "hata" not in x]
++    if not s:
++        return {}
++    urun = sum(x["urun"] for x in s)
++    zincirli = [x for x in s if x["zincir_beklenen"]]
++    return {
++        "fis": len(s),
++        "fiyat_%": round(100 * sum(x["fiyat"] for x in s) / max(urun, 1), 1),
++        "fazla_satir_fis_basina": round(sum(x["fazla"] for x in s) / len(s), 2),
++        "toplam_%": round(100 * sum(x["toplam"] for x in s) / len(s), 1),
++        "tarih_%": round(100 * sum(x["tarih"] for x in s) / len(s), 1),
++        "zincir_%": round(100 * sum(x["zincir"] == x["zincir_beklenen"] for x in zincirli) / max(len(zincirli), 1), 1),
++        "toplam_tutan_fis_%": round(100 * sum(x["toplam_tutuyor"] for x in s) / len(s), 1),
++        "tam_dogru_fis_%": round(100 * sum(x["tam"] for x in s) / len(s), 1),
++        "sn_medyan": round(statistics.median(x["sure"] for x in s), 2),
++        "hata": len(sonuclar) - len(s),
++    }
++
++
++def main(argv: list[str] | None = None) -> None:
++    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    ap.add_argument("klasor", type=Path, help="SCU-CENG Receipt-Dataset klonu")
++    ap.add_argument("--market", action="store_true", help="yalnız market fişleri (firma adına göre), en az 2 ürün")
++    ap.add_argument("--adet", type=int, default=0, help="rastgele bu kadar fiş (0: hepsi)")
++    ap.add_argument("--kume", choices=["gelistirme", "ayrik", "hepsi"], default="hepsi")
++    ap.add_argument("--is", dest="is_sayisi", type=int, default=1, help="paralel süreç sayısı")
++    ap.add_argument("--cikti", type=Path, help="fiş fiş sonuçların yazılacağı JSON")
++    args = ap.parse_args(argv)
++
++    etiketler = args.klasor / "Infromation Extraction Json"
++    resimler = {p.stem: p for p in (args.klasor / "Original Image").iterdir() if p.is_file()}
++    isler = []
++    for kimlik, resim in sorted(resimler.items()):
++        ej = etiketler / f"{kimlik}.json"
++        if not ej.exists():
++            continue
++        if args.market:
++            e = _etiket(ej)
++            if len(e["satirlar"]) < 2 or not _MARKET.search(e["firma"]):
++                continue
++        ayrik = kimlik.isdigit() and int(kimlik) % 3 == 0
++        if args.kume == "ayrik" and not ayrik or args.kume == "gelistirme" and ayrik:
++            continue
++        isler.append((kimlik, str(resim), str(ej)))
++    if args.adet and args.adet < len(isler):
++        isler = sorted(random.Random(0).sample(isler, args.adet))
++
++    with ProcessPoolExecutor(args.is_sayisi) as havuz:
++        sonuclar = list(havuz.map(bir_fis, isler))
++    ayrik = [x for x in sonuclar if x["kimlik"].isdigit() and int(x["kimlik"]) % 3 == 0]
++    gelistirme = [x for x in sonuclar if x not in ayrik]
++    print(json.dumps({"gelistirme": ozet(gelistirme), "ayrik": ozet(ayrik), "hepsi": ozet(sonuclar)},
++                     ensure_ascii=False, indent=1))
++    if args.cikti:
++        args.cikti.write_text(json.dumps(sonuclar, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/backend/sepet/fis_okuma/ayristir.py b/backend/sepet/fis_okuma/ayristir.py
+index 16ab6e2..49533c9 100644
+--- a/backend/sepet/fis_okuma/ayristir.py
++++ b/backend/sepet/fis_okuma/ayristir.py
+@@ -32,22 +32,27 @@ _FIYAT_SONDA = re.compile(_FIYAT + r"\s*$")
+ # KDV oranı: %01, %1, %10, %20. OCR '%' işaretini '4', 'X' ya da '°' okuyabilir; bu yüzden yalnız '%' ile kabul edilir.
+ _KDV = re.compile(
+     r"(?:\s[%X°#]\s?(?:0[18]|1[08]?|20|[18])"
+-    # OCR '%' işaretini 4, 6, 8, $ ya da & okuyabilir ('401', '620'); bu yalnız ayrı bir sütun
++    # Gerçek fişlerde '%' sık sık küçük x, z ya da Z okunur ('x08', 'Z08'); bunlar iki haneli
++    # oranla birlikte kabul edilir.
++    r"|\s[xzZ](?:0[18]|1[08]|20)"
++    # OCR '%' işaretini 2, 4, 6, 8, $ ya da & okuyabilir ('401', '620', '208'); bu yalnız ayrı bir sütun
+     # olarak (iki boşlukla) duruyorsa KDV sayılır, ürün adındaki sayılarla karışmasın diye.
+-    r"|\s{2,}[%$&468°#X]?(?:0[18]|1[08]|20))\s*$"
++    r"|\s{2,}[%$&2468°#xXzZ]?(?:0[18]|1[08]|20))[.,。]?\s*$"
+ )
+-_KDV_ORTA = re.compile(r"\s%\s?\d{1,2}(?!\d)|\s{2,}[%$&468°#X]?(?:0[18]|1[08]|20)(?=\s{2,})")
++_KDV_ORTA = re.compile(r"\s%\s?\d{1,2}(?!\d)|\s{2,}[%$&2468°#xXzZ]?(?:0[18]|1[08]|20)(?=\s{2,})")
+ _MIKTAR = re.compile(
+-    r"^\s*(?P<miktar>\d+(?:[.,]\d{1,3})?)\s*(?P<birim>ADET|AD|KG|KİLO|GR|G|LT|L)?\.?\s*[xX*×]\s*"
+-    r"[*]?\s*(?P<birim_fiyat>\d{1,3}(?:[.\s]\d{3})*[,']\s?\d{2}|\d+[.,']\s?\d{2})\s*$",
++    # Birim OCR'da bozulabilir: KG → K6, KC, KÇ. Bazı kasalar birim fiyatın sonuna TL basar.
++    r"^\s*(?P<miktar>\d+(?:[.,]\d{1,3})?)\s*(?P<birim>ADET|AD|KG|K6|KC|KÇ|KİLO|GR|G|LT|L)?\.?\s*[xX*×]\s*"
++    r"[*]?\s*(?P<birim_fiyat>\d{1,3}(?:[.\s]\d{3})*[,']\s?\d{2}|\d+[.,']\s?\d{2})\s*(?:TL|T1|TI|₺)?\.?\s*$",
+     re.IGNORECASE,
+ )
+ _TARIH = re.compile(r"(?<!\d)(\d{2})\s?[./-]\s?(\d{2})\s?[./-]\s?(\d{4})(?!\d)")
+ 
+ # Ürün bölgesini bitiren satırlar. 'TOPLAM' tek başına; 'TOPKDV' ve 'ARA TOPLAM' de bitirir.
+ # Bu desenler _anahtar() ile katlanmış metne uygulanır (yalnız ASCII büyük harf).
+-_BITIS = re.compile(r"^\s*(TOP\s?KDV|ARA\s?TOPLAM|TOPLAM|KDV\b|NAKIT|KREDI|PARA\s?UST)")
+-_TOPLAM = re.compile(r"^\s*TOPLAM\b")
++# OCR 'TOPLAM'ı 'TOPLM' ya da 'TOPLAN' okuyabilir.
++_BITIS = re.compile(r"^\s*(TOP\s?KDV|ARA\s?TOPL\s?A?[MN]|TOPL\s?A?[MN]\b|KDV\b|NAKIT|KREDI|PARA\s?UST)")
++_TOPLAM = re.compile(r"^\s*TOPL\s?A?[MN]\b")
+ _INDIRIM = re.compile(r"INDIRIM|IND\.|KAMPANYA|ISKONTO")
+ # Ürün satırı olmayan, fiyat taşıyabilen başlık satırları.
+ _ATLA = re.compile(r"FIS\s?NO|SAAT|TARIH|V\.?\s?D\b|VERGI|MERSIS|TEL\b|Z\s?NO|EKU")
+@@ -64,7 +69,7 @@ _PAKET = re.compile(
+     r"(?<![\d,.])(?P<sayi>\d+(?:[.,]\d+)?)\s*(?P<birim>KG|GR|G|GRAM|LT|L|LİTRE|LITRE|ML|CL|CC)(?![A-ZÇĞİÖŞÜ])",
+     re.IGNORECASE,
+ )
+-_ADETLI = re.compile(r"(?<!\d)(?P<sayi>\d{1,3})\s*['’`]?\s*(?:L[İIUÜ]|ADET|AD)(?![A-ZÇĞİÖŞÜ])", re.IGNORECASE)
++_ADETLI = re.compile(r"(?<!\d)(?P<sayi>\d{1,3})\s*['’`]?\s*(?:L[İIUÜO0]|ADET|AD)(?![A-ZÇĞİÖŞÜ])", re.IGNORECASE)
+ _PAKET_CARPAN = {"kg": ("kg", 1.0), "gr": ("kg", 0.001), "g": ("kg", 0.001), "gram": ("kg", 0.001),
+                  "lt": ("l", 1.0), "l": ("l", 1.0), "litre": ("l", 1.0), "ml": ("l", 0.001),
+                  "cl": ("l", 0.01), "cc": ("l", 0.001)}
+@@ -129,7 +134,9 @@ def _duzelt_rakamlar(metin: str) -> str:
+     """Fiyat ve miktar bölgesindeki tipik OCR karışıklıkları: O→0, l/I→1, S→5 (yalnız rakam bağlamında)."""
+     def degistir(m: re.Match) -> str:
+         return m.group(0).translate(str.maketrans({"O": "0", "o": "0", "l": "1", "I": "1", "S": "5", "B": "8"}))
+-    return re.sub(r"(?<=[\d*,.])[OolISB](?=[\d,.])|(?<=[*])[OolISB]|[OolISB](?=,\d{2}\s*$)", degistir, metin)
++    metin = re.sub(r"(?<=[\d*,.])[OolISB](?=[\d,.])|(?<=[*])[OolISB]|[OolISB](?=,\d{2}\s*$)", degistir, metin)
++    # Satır sonundaki yıldızlı fiyatta virgül '/' okunabilir: '*1/80' → '*1,80'.
++    return re.sub(r"(?<=[*+#])(\d{1,4})/(\d{2})\s*$", r"\1,\2", metin)
+ 
+ 
+ # Çok dilli OCR modeli Türkçede olmayan benzer harfler okuyabilir: Ğ yerine Č, Ş yerine Š gibi.
+@@ -142,6 +149,10 @@ def ad_duzelt(ad: str) -> str:
+     """Ürün adındaki OCR harf hatalarını düzeltir. Fişler büyük harfle basılır; büyük harfli bir
+     kelimenin içine karışan küçük harfler Türkçe kurala göre büyütülür ('TEREYAğI' → 'TEREYAĞI')."""
+     ad = ad.translate(_TURKCE_HARF)
++    # Paket boyutundaki 1 rakamı I ya da l okunabilir: 'SUT ILT' → 'SUT 1LT'.
++    ad = re.sub(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü\d])[Il](?=(?:LT|L|KG|GR|G|ML)(?![A-Za-zÇĞİÖŞÜçğıöşü]))", "1", ad)
++    # Satır başındaki tek başına dikey çizgi benzeri karakter kenar gürültüsüdür ('I SUT 1LT').
++    ad = re.sub(r"^[Il|!¦]\s+(?=\S)", "", ad)
+     kelimeler = []
+     for k in ad.split(" "):
+         harfler = [c for c in k if c.isalpha()]
+@@ -173,35 +184,64 @@ def paket_tahmin(ad: str) -> tuple[str, float] | None:
+     return None
+ 
+ 
++# Şirket unvanları: OCR boşlukları yutsa da ('SOKMARKETLERTIC') unvanın başı tanınır.
++_UNVANLAR = {"SOKMARKET": "ŞOK", "BIMBIRLESIK": "BİM", "YENIMAGAZACILIK": "A101", "MIGROSTICARET": "Migros"}
++
++
+ def _zincir_bul(bas_satirlar: list[str]) -> str | None:
+     for satir in bas_satirlar:
+         sade = _sade(satir)
++        bitisik = re.sub(r"[^A-Z0-9]", "", sade)
++        for unvan, ad in _UNVANLAR.items():
++            if unvan in bitisik:
++                return ad
+         for anahtar, ad in ZINCIRLER.items():
+             if re.search(rf"(?<![A-Z]){anahtar}(?![A-Z])", sade):
+                 return ad
+     return None
+ 
+ 
++# OCR tarih ayracını ('/') sık sık 1, 7, l ya da I okur: '27/07/2024' → '2710712024'.
++# Bu biçim barkodla karışmasın diye yalnız TARİH yazan satırda aranır.
++_TARIH_BITISIK = re.compile(r"(?<!\d)(\d{2})[17lI|](\d{2})[17lI|](\d{4})(?!\d)")
++
++
+ def _tarih_bul(satirlar: list[str]) -> date | None:
++    def gecerli(g: str, a: str, y: str) -> date | None:
++        try:
++            d = date(int(y), int(a), int(g))
++        except ValueError:
++            return None
++        return d if 2000 <= d.year <= 2100 else None
++
+     for satir in satirlar:
+         for g, a, y in _TARIH.findall(satir):
+-            try:
+-                return date(int(y), int(a), int(g))
+-            except ValueError:
+-                continue
++            if d := gecerli(g, a, y):
++                return d
++    for satir in satirlar:
++        if "TARIH" in _anahtar(satir):
++            for g, a, y in _TARIH_BITISIK.findall(re.sub(r"\s", "", satir)):
++                if d := gecerli(g, a, y):
++                    return d
+     return None
+ 
+ 
++def _miktar_birimi(m: re.Match) -> str:
++    """Miktar satırındaki birim, OCR bozukları düzeltilmiş: 'K6' ve 'KÇ' → 'kg'."""
++    birim = _sade(m.group("birim") or "").lower()
++    return "kg" if birim in ("k6", "kc") else birim
++
++
+ def _miktar_tutari(m: re.Match) -> float:
+     miktar = sayi(m.group("miktar"))
+-    if _sade(m.group("birim") or "").lower() in ("gr", "g"):
++    if _miktar_birimi(m) in ("gr", "g"):
+         miktar /= 1000
+     return round(miktar * sayi(m.group("birim_fiyat")), 2)
+ 
+ 
+ def _uygula_miktar(satir: OkunanSatir, m: re.Match) -> None:
+     miktar = sayi(m.group("miktar"))
+-    birim = _sade(m.group("birim") or "").lower()
++    birim = _miktar_birimi(m)
+     birim_fiyat = sayi(m.group("birim_fiyat"))
+     satir.miktar_okundu = True
+     if birim in ("kg", "kilo", "gr", "g"):
+@@ -220,6 +260,32 @@ def _uygula_miktar(satir: OkunanSatir, m: re.Match) -> None:
+         satir.guven = min(satir.guven, 0.5)
+ 
+ 
++def _toplam_bul(son: list[str]) -> float | None:
++    """Fişin sonundan TOPLAM tutarını bulur. Bazı fişlerde etiketler (TOPKDV, TOPLAM) alt alta, tutarlar
++    da ayrı bir sütunda onların altında okunur; o durumda etiket ve tutarlar sırayla eşlenir."""
++    for i, s in enumerate(son):
++        if not _TOPLAM.match(_anahtar(s)):
++            continue
++        f = _fiyat_ayir(s)
++        if f:
++            return f[1]
++        # tutarsız etiket: kendisinden önceki tutarsız etiketler ve ardından gelen yalnız tutar satırları
++        j = i
++        while j > 0 and _BITIS.match(_anahtar(son[j - 1])) and not _fiyat_ayir(son[j - 1]):
++            j -= 1
++        etiket_sayisi = i - j + 1
++        k = i + 1
++        while k < len(son) and _BITIS.match(_anahtar(son[k])) and not _fiyat_ayir(son[k]):
++            k += 1
++        tutarlar = []
++        while k < len(son) and (f := _fiyat_ayir(son[k])) and not re.search(r"[A-Za-z]{2}", f[0]):
++            tutarlar.append(f[1])
++            k += 1
++        if len(tutarlar) >= etiket_sayisi:
++            return tutarlar[etiket_sayisi - 1]
++    return None
++
++
+ def ayristir(satirlar: list[str], guvenler: list[float] | None = None) -> OkunanFis:
+     """OCR satırlarından fişi çıkarır. `guvenler` her satır için 0-1 OCR güvenidir (varsa)."""
+     guvenler = guvenler or [1.0] * len(satirlar)
+@@ -227,11 +293,15 @@ def ayristir(satirlar: list[str], guvenler: list[float] | None = None) -> Okunan
+ 
+     fis = OkunanFis(satirlar=[])
+     fis.tarih = _tarih_bul([s for s, _ in temiz])
+-    fis.zincir = _zincir_bul([s for s, _ in temiz[:6]])
++    fis.zincir = _zincir_bul([s for s, _ in temiz[:8]])
+ 
+-    # Ürün bölgesi: tarih satırından (yoksa ilk fiyatlı satırdan) bitiş satırına kadar.
++    # Ürün bölgesi: tarih ya da fiş no satırından bitiş satırına (TOPKDV, TOPLAM...) kadar.
++    # Fişin altına kart slibi eklenmişse orada da tarih geçer; bu yüzden yalnız ilk toplam
++    # satırından önceki tarih satırlarına bakılır.
++    ilk_toplam = next((i for i, (s, _) in enumerate(temiz)
++                       if re.match(r"^\s*(TOP\s?KDV|TOPL\s?A?[MN]\b)", _anahtar(s))), len(temiz))
+     bas = 0
+-    for i, (s, _) in enumerate(temiz):
++    for i, (s, _) in enumerate(temiz[:ilk_toplam]):
+         if _TARIH.search(s) or re.search(r"FIS\s?NO", _anahtar(s)):
+             bas = i + 1
+     bitis = len(temiz)
+@@ -239,12 +309,7 @@ def ayristir(satirlar: list[str], guvenler: list[float] | None = None) -> Okunan
+         if _BITIS.match(_anahtar(temiz[i][0])):
+             bitis = i
+             break
+-    for s, _ in temiz[bitis:]:
+-        if _TOPLAM.match(_anahtar(s)):
+-            f = _fiyat_ayir(s)
+-            if f:
+-                fis.toplam = f[1]
+-                break
++    fis.toplam = _toplam_bul([s for s, _ in temiz[bitis:]])
+ 
+     # 1. geçiş: satırları türlerine ayır.
+     ogeler: list[tuple] = []  # ("M", eşleşme, beklenen tutar) | ("U", satır, fiyatı okundu mu) | ("I", indirim)
+diff --git a/backend/sepet/fis_okuma/goruntu.py b/backend/sepet/fis_okuma/goruntu.py
+index 6f3f319..e8542e5 100644
+--- a/backend/sepet/fis_okuma/goruntu.py
++++ b/backend/sepet/fis_okuma/goruntu.py
+@@ -4,6 +4,7 @@ Görüntü yalnız bellekte işlenir, diske yazılmaz.
+ """
+ 
+ import io
++from collections.abc import Callable
+ 
+ import cv2
+ import numpy as np
+@@ -85,9 +86,17 @@ def egim_bul(gri: np.ndarray, aralik: float = 6.0, adim: float = 0.25) -> float:
+     return en_iyi
+ 
+ 
+-def hazirla(veri: bytes) -> np.ndarray:
+-    """OCR'a verilecek gri görüntü."""
+-    bgr = fisi_kes(yukle(veri))
++_DONDUR = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
++
++
++def hazirla(veri: bytes, yon_bul: Callable[[np.ndarray], int] | None = None) -> np.ndarray:
++    """OCR'a verilecek gri görüntü. `yon_bul` verilirse yan ya da ters çekilmiş fotoğraf önce düzeltilir."""
++    bgr = yukle(veri)
++    if yon_bul is not None:
++        aci = yon_bul(bgr)
++        if aci in _DONDUR:
++            bgr = cv2.rotate(bgr, _DONDUR[aci])
++    bgr = fisi_kes(bgr)
+     gri = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+     aci = egim_bul(gri)
+     if abs(aci) >= 0.25:
+diff --git a/backend/sepet/fis_okuma/motor.py b/backend/sepet/fis_okuma/motor.py
+index d18a220..4b8c136 100644
+--- a/backend/sepet/fis_okuma/motor.py
++++ b/backend/sepet/fis_okuma/motor.py
+@@ -10,6 +10,7 @@ Her motor görüntüden satır listesi döndürür: (metin, güven 0-1). Satırl
+ from dataclasses import dataclass
+ from functools import lru_cache
+ 
++import cv2
+ import numpy as np
+ 
+ 
+@@ -77,8 +78,53 @@ def _rapidocr():
+     return RapidOCR(params={"Global.log_level": "warning"})
+ 
+ 
++def rapidocr_yon(goruntu: np.ndarray) -> int:
++    """Fotoğrafın kaç derece (saat yönünde) döndürülürse yazının düz okunacağını bulur: 0, 90, 180 ya da 270.
++
++    Telefonla yan ya da ters çekilen fişlerde satırlar sütun gibi okunur, fiyatlar adlardan kopar.
++    Önce metin kutularının çoğu dik mi yatık mı ona bakılır (yan çekim), sonra OCR'ın yazı yönü
++    sınıflandırıcısına kutuların çoğunun ters (180°) olup olmadığı sorulur. Emin olunamazsa 0 döner."""
++    try:
++        from rapidocr.utils.process_img import get_rotate_crop_image
++    except ImportError:
++        return 0
++    motor = _rapidocr()
++    olcek = min(1.0, 1280 / max(goruntu.shape[:2]))
++    kucuk = cv2.resize(goruntu, None, fx=olcek, fy=olcek, interpolation=cv2.INTER_AREA) if olcek < 1 else goruntu
++
++    def kutular(img: np.ndarray) -> list[np.ndarray]:
++        sonuc = motor(img, use_det=True, use_cls=False, use_rec=False)
++        return [] if getattr(sonuc, "boxes", None) is None else [np.asarray(k, dtype=np.float32) for k in sonuc.boxes]
++
++    def boyutlar(k: np.ndarray) -> tuple[float, float]:
++        return float(np.linalg.norm(k[1] - k[0])), float(np.linalg.norm(k[3] - k[0]))
++
++    try:
++        aci = 0
++        k = kutular(kucuk)
++        yatay = sum(w > 1.5 * h for w, h in map(boyutlar, k))
++        dikey = sum(h > 1.5 * w for w, h in map(boyutlar, k))
++        if dikey > max(yatay, 2) * 1.5:
++            aci = 90
++            kucuk = cv2.rotate(kucuk, cv2.ROTATE_90_CLOCKWISE)
++            k = kutular(kucuk)
++        genis = [x for x in k if boyutlar(x)[0] > 2 * boyutlar(x)[1]]
++        if len(genis) < 3:
++            return aci
++        genis = sorted(genis, key=lambda x: -boyutlar(x)[0])[:30]
++        kirpintilar = [get_rotate_crop_image(kucuk, x.copy()) for x in genis]
++        siniflar = motor._load_cls_model()(kirpintilar).cls_res or []
++        ters = sum("180" in etiket and guven > 0.8 for etiket, guven in siniflar)
++        if ters > 0.6 * len(siniflar):
++            aci += 180
++        return aci % 360
++    except Exception:  # yön bulunamazsa fotoğraf olduğu gibi okunur
++        return 0
++
++
+ def rapidocr_oku(gri: np.ndarray) -> list[Satir]:
+-    sonuc = _rapidocr()(gri)
++    # Ayarlar motorda kalıcıdır (yön bulma yalnız algılama ister); bu yüzden üçü de açıkça verilir.
++    sonuc = _rapidocr()(gri, use_det=True, use_cls=True, use_rec=True)
+     if sonuc.boxes is None:
+         return []
+     return _satirlara_grupla(list(zip(sonuc.boxes, sonuc.txts, sonuc.scores)))
+@@ -105,3 +151,5 @@ def tesseract_oku(gri: np.ndarray) -> list[Satir]:
+ 
+ 
+ MOTORLAR = {"rapidocr": rapidocr_oku, "tesseract": tesseract_oku}
++# Fotoğrafın yönünü bulabilen motorlar. Tesseract'ta yön bulma yok; fotoğraf olduğu gibi okunur.
++YON_BULUCULAR = {"rapidocr": rapidocr_yon}
+diff --git a/backend/sepet/fis_okuma/okuyucu.py b/backend/sepet/fis_okuma/okuyucu.py
+index e2b106b..10edfb1 100644
+--- a/backend/sepet/fis_okuma/okuyucu.py
++++ b/backend/sepet/fis_okuma/okuyucu.py
+@@ -19,7 +19,7 @@ def fis_oku(veri: bytes, motor_adi: str = "rapidocr") -> OkumaSonucu:
+     if motor_adi not in motor.MOTORLAR:
+         raise ValueError(f"bilinmeyen OCR motoru: {motor_adi} ({', '.join(motor.MOTORLAR)})")
+     basla = time.perf_counter()
+-    gri = goruntu.hazirla(veri)
++    gri = goruntu.hazirla(veri, motor.YON_BULUCULAR.get(motor_adi))
+     satirlar = motor.MOTORLAR[motor_adi](gri)
+     fis = ayristir([s.metin for s in satirlar], [s.guven for s in satirlar])
+     return OkumaSonucu(fis, [s.metin for s in satirlar], round(time.perf_counter() - basla, 2), motor_adi)
+diff --git a/backend/tests/test_gercek_fisler.py b/backend/tests/test_gercek_fisler.py
+new file mode 100644
+index 0000000..845816f
+--- /dev/null
++++ b/backend/tests/test_gercek_fisler.py
+@@ -0,0 +1,128 @@
++"""Gerçek fiş fotoğraflarıyla regresyon testleri ve onlarda görülen OCR hatalarına göre ayrıştırıcı testleri.
++
++Beklenen değerler tests/veri/gercek_fisler/beklenen.json içinde, fotoğraflardan gözle yazıldı.
++"""
++
++import json
++from datetime import date
++from pathlib import Path
++
++import pytest
++
++from sepet.fis_okuma.ayristir import ad_duzelt, ayristir
++
++VERI = Path(__file__).parent / "veri" / "gercek_fisler"
++BEKLENEN = json.loads((VERI / "beklenen.json").read_text(encoding="utf-8"))
++
++
++# --- Ayrıştırıcı: gerçek fişlerde görülen OCR biçimleri ---------------------------------
++
++
++def test_kilo_satiri_k6_ve_tl_ekiyle_okunur():
++    fis = ayristir([
++        "FIS NO:0012",
++        "1,44 K6 X 1,65 TL",
++        "DOMATES           x08     *2,38",
++        "TOPLAM                    *2,38",
++    ])
++    (s,) = fis.satirlar
++    assert s.urun.startswith("DOMATES") and s.tutar == 2.38
++    assert s.birim == "kg" and s.paket_miktari == pytest.approx(1.44)
++
++
++@pytest.mark.parametrize("kdv", ["x08", "z08", "Z08", "208", "%1."])
++def test_bozuk_kdv_isareti_ada_girmez(kdv):
++    fis = ayristir(["FIS NO:1", f"SUT 1LT Y.        {kdv}     *1,65", "TOPLAM *1,65"])
++    assert fis.satirlar[0].urun == "SUT 1LT Y"
++
++
++def test_kesir_cizgisiyle_okunan_kurus():
++    fis = ayristir(["FIS NO:1", "SU 1,5 LT   %08   *1/80", "TOPLAM *1,80"])
++    assert fis.satirlar[0].tutar == 1.80
++
++
++def test_bitisik_okunan_tarih_ve_unvandan_zincir():
++    fis = ayristir([
++        "SOKMARKETLERTICA.S",
++        "TARIH:2710712024  SAAT:12:30",
++        "FIS NO:0045",
++        "ULKER RULOKAT 204 GR   %1   *37,50",
++        "TOPLAM *37,50",
++    ])
++    assert fis.zincir == "ŞOK"
++    assert fis.tarih == date(2024, 7, 27)
++
++
++def test_karta_ait_tarih_toplamdan_sonra_urunleri_kesmez():
++    fis = ayristir([
++        "TARIH:01.02.2024",
++        "FIS NO:0007",
++        "EKMEK        %1   *10,00",
++        "PEYNIR       %1   *90,00",
++        "TOPKDV            *1,00",
++        "TOPLAM           *100,00",
++        "KREDI KARTI      *100,00",
++        "TARIH:01.02.2024 FIS NO:0007",
++    ])
++    assert [s.tutar for s in fis.satirlar] == [10.00, 90.00]
++    assert fis.toplam == 100.00
++
++
++def test_toplam_ocr_ile_toplm_okunsa_da_bulunur():
++    fis = ayristir(["FIS NO:3", "EKMEK   %1   *10,00", "TOPLM   *10,00"])
++    assert fis.toplam == 10.00
++    assert len(fis.satirlar) == 1
++
++
++def test_etiketler_ve_tutarlar_ayri_sutunda_okunursa_toplam_eslenir():
++    fis = ayristir(["FIS NO:3", "EKMEK   %1   *10,00", "TOPKDV", "TOPLAM", "*0,10", "*10,00"])
++    assert fis.toplam == 10.00
++
++
++def test_ad_icinde_I_harfi_bir_okunur():
++    assert ad_duzelt("SUT ILT Y.") == "SUT 1LT Y."
++
++
++# --- Fotoğraftan uçtan uca -------------------------------------------------------------
++
++
++def _oku(ad: str, dondur: int | None = None):
++    pytest.importorskip("rapidocr")
++    cv2 = pytest.importorskip("cv2")
++    from sepet.fis_okuma.okuyucu import fis_oku
++
++    veri = (VERI / ad).read_bytes()
++    if dondur is not None:
++        import numpy as np
++
++        img = cv2.imdecode(np.frombuffer(veri, np.uint8), cv2.IMREAD_COLOR)
++        img = cv2.rotate(img, dondur)
++        veri = cv2.imencode(".jpg", img)[1].tobytes()
++    return fis_oku(veri).fis
++
++
++@pytest.mark.parametrize("ad", ["kilolu.jpg", "sok.jpg"])
++def test_gercek_fis_fiyatlari_ve_ust_bilgisi(ad):
++    b = BEKLENEN[ad]
++    fis = _oku(ad)
++    assert [s.tutar for s in fis.satirlar] == pytest.approx([x["tutar"] for x in b["satirlar"]])
++    assert fis.toplam == b["toplam"]
++    assert fis.zincir == b["zincir"]
++    assert (fis.tarih.isoformat() if fis.tarih else None) == b["tarih"]
++
++
++def test_gercek_fiste_tartilan_ve_adetli_miktarlar():
++    fis = _oku("kilolu.jpg")
++    for b, o in zip(BEKLENEN["kilolu.jpg"]["satirlar"], fis.satirlar):
++        if b.get("birim") == "kg":
++            assert o.birim == "kg" and o.paket_miktari == pytest.approx(b["miktar"]), b["ad"]
++        elif b.get("birim") == "adet":
++            assert o.adet == b["miktar"], b["ad"]
++
++
++@pytest.mark.parametrize("yon", ["ROTATE_180", "ROTATE_90_CLOCKWISE", "ROTATE_90_COUNTERCLOCKWISE"])
++def test_ters_ya_da_yan_cekilen_fis_duzeltilir(yon):
++    cv2 = pytest.importorskip("cv2")
++    fis = _oku("sok.jpg", getattr(cv2, yon))
++    beklenen = [x["tutar"] for x in BEKLENEN["sok.jpg"]["satirlar"]]
++    assert [s.tutar for s in fis.satirlar] == pytest.approx(beklenen)
+diff --git a/backend/tests/veri/gercek_fisler/beklenen.json b/backend/tests/veri/gercek_fisler/beklenen.json
+new file mode 100644
+index 0000000..6f7a8f2
+--- /dev/null
++++ b/backend/tests/veri/gercek_fisler/beklenen.json
+@@ -0,0 +1,52 @@
++{
++  "_aciklama": "Gerçek fiş fotoğraflarında beklenen değerler, fotoğraftan gözle yazıldı. Ad yalnız fişte okunabilen kısımdır; bulanıklaştırılmış önekler yazılmadı. 'miktar' tartılan ya da adetli ürünün miktar satırıdır.",
++  "kilolu.jpg": {
++    "zincir": null,
++    "tarih": null,
++    "toplam": 62.23,
++    "satirlar": [
++      {"ad": "DOMATES", "tutar": 2.38, "birim": "kg", "miktar": 1.44},
++      {"ad": "MARGARIN PAKET 25", "tutar": 1.50},
++      {"ad": "TOST EKMEK 500G", "tutar": 1.75},
++      {"ad": "PATATES", "tutar": 5.05, "birim": "kg", "miktar": 2.06},
++      {"ad": "PATLICAN", "tutar": 1.33, "birim": "kg", "miktar": 0.68},
++      {"ad": "SOGAN", "tutar": 0.53, "birim": "kg", "miktar": 0.425},
++      {"ad": "SU 5LT", "tutar": 1.30},
++      {"ad": "SALCA DOM.", "tutar": 4.45},
++      {"ad": "MUZ ITHAL", "tutar": 5.01, "birim": "kg", "miktar": 1.005},
++      {"ad": "SU 1,5 LT", "tutar": 1.80, "birim": "adet", "miktar": 4},
++      {"ad": "TACO/NACH", "tutar": 1.95},
++      {"ad": "COKONAT 37", "tutar": 0.65},
++      {"ad": "COKONAT 37", "tutar": 0.65},
++      {"ad": "HUPTRIK 3'LU", "tutar": 0.70},
++      {"ad": "SUT 1LT Y.", "tutar": 1.65},
++      {"ad": "SUT 1LT Y.", "tutar": 1.65},
++      {"ad": "EKMEK", "tutar": 1.25},
++      {"ad": "KATKISIZ T", "tutar": 2.00},
++      {"ad": "5X13G SH", "tutar": 0.99},
++      {"ad": "5X13G SH", "tutar": 0.99},
++      {"ad": "PUL BIBER", "tutar": 1.30},
++      {"ad": "AYCYAGI1000MLVERA", "tutar": 4.00},
++      {"ad": "MEY.KONS.1LT NARI", "tutar": 1.70},
++      {"ad": "YUFKA 500 GR", "tutar": 2.00},
++      {"ad": "YUFKA 500 GR", "tutar": 2.00},
++      {"ad": "TACO/NACH", "tutar": 1.95},
++      {"ad": "MISIR GEVREGI CIK", "tutar": 5.25},
++      {"ad": "PATATES 100", "tutar": 4.50},
++      {"ad": "DOND. MANTI KAYSE", "tutar": 1.95}
++    ]
++  },
++  "sok.jpg": {
++    "zincir": "ŞOK",
++    "tarih": "2024-07-27",
++    "toplam": null,
++    "satirlar": [
++      {"ad": "ÜLKER RULOKAT 204 GR", "tutar": 37.50},
++      {"ad": "ÜLKER SADE ÇUBUK KRA", "tutar": 5.50},
++      {"ad": "ETİ NERO DAHA KAKAOL", "tutar": 54.75},
++      {"ad": "PEKİ FINDIKLI KREMAL", "tutar": 19.00},
++      {"ad": "ETİ MAXIMUS LOADING", "tutar": 11.50},
++      {"ad": "CROWN MANDALİNA 1,5", "tutar": 22.50}
++    ]
++  }
++}
+diff --git a/backend/tests/veri/gercek_fisler/kilolu.jpg b/backend/tests/veri/gercek_fisler/kilolu.jpg
+new file mode 100644
+index 0000000..1c387f6
+Binary files /dev/null and b/backend/tests/veri/gercek_fisler/kilolu.jpg differ
+diff --git a/backend/tests/veri/gercek_fisler/sok.jpg b/backend/tests/veri/gercek_fisler/sok.jpg
+new file mode 100644
+index 0000000..f38d4c5
+Binary files /dev/null and b/backend/tests/veri/gercek_fisler/sok.jpg differ
+diff --git a/frontend/app/Bilgi.tsx b/frontend/app/Bilgi.tsx
+new file mode 100644
+index 0000000..a6d77d0
+--- /dev/null
++++ b/frontend/app/Bilgi.tsx
+@@ -0,0 +1,53 @@
++"use client";
++
++// Başlık ve yanında küçük bir "i" düğmesi. Açıklama yalnız düğmeye basılınca görünür, böylece
++// ekranda varsayılan olarak yalnız gerekli bilgi kalır.
++
++import { useId, useState, type ReactNode } from "react";
++
++type Ozellik = {
++  baslik: ReactNode;
++  seviye?: 1 | 2 | 3;
++  /** Başlığın sağında durur (ör. dönem seçici). */
++  sag?: ReactNode;
++  /** Açıklama metni. */
++  children: ReactNode;
++};
++
++export default function BilgiBaslik({ baslik, seviye = 2, sag, children }: Ozellik) {
++  const [acik, setAcik] = useState(false);
++  const id = useId();
++  const Etiket = `h${seviye}` as "h1" | "h2" | "h3";
++  const ad = typeof baslik === "string" ? baslik : "Bu bölüm";
++  const baslikOgesi = (
++    <Etiket>
++      {baslik}
++      <button
++        type="button"
++        className="bilgi-dugme"
++        aria-expanded={acik}
++        aria-controls={id}
++        aria-label={`${ad} hakkında`}
++        title="Nasıl hesaplanıyor?"
++        onClick={() => setAcik((a) => !a)}
++      >
++        i
++      </button>
++    </Etiket>
++  );
++  return (
++    <>
++      {sag ? (
++        <div className="baslik-satiri">
++          {baslikOgesi}
++          {sag}
++        </div>
++      ) : (
++        baslikOgesi
++      )}
++      <div id={id} className="bilgi-metni" hidden={!acik}>
++        {children}
++      </div>
++    </>
++  );
++}
+diff --git a/frontend/app/DisSeriler.tsx b/frontend/app/DisSeriler.tsx
+index 1f1e9f8..8aadd2c 100644
+--- a/frontend/app/DisSeriler.tsx
++++ b/frontend/app/DisSeriler.tsx
+@@ -2,16 +2,17 @@ import type { DisSeri } from "../lib/api";
+ 
+ const yuzde = (v: number | null) => (v === null ? "–" : `%${v.toLocaleString("tr-TR")}`);
+ 
+-/** Raf, hal ve gönüllü fiyat serileri. Kişisel endeksten ayrı gösterilir, grafiğe karıştırılmaz. */
++/** Raf, hal ve gönüllü fiyat serileri. Kişisel endeksten ayrı gösterilir, grafiğe karıştırılmaz.
++ *  İkincil bilgi olduğu için kapalı gelir; açınca her serinin uyarıları ve tablosu görünür. */
+ export default function DisSeriler({ seriler }: { seriler: DisSeri[] }) {
+   if (seriler.length === 0) return null;
++  const uyarili = seriler.some((s) => s.uyarilar.length > 0);
+   return (
+-    <section>
+-      <h2>Ek fiyat serileri</h2>
+-      <p className="not">
+-        Bunlar senin fişlerin değil. Her seri kendi kaynağından gelir, ürünleri eşit ağırlıklıdır ve
+-        kişisel endeksine katılmaz.
+-      </p>
++    <details className="dis-seriler">
++      <summary>
++        Ek fiyat serileri ({seriler.length}){uyarili && <span className="not"> · az veri uyarısı var</span>}
++      </summary>
++      <p className="not">Bunlar senin fişlerin değil; kişisel endeksine katılmaz.</p>
+       {seriler.map((s) => (
+         <div key={s.kaynak} className="dis-seri">
+           <h3>{s.ad}</h3>
+@@ -25,24 +26,26 @@ export default function DisSeriler({ seriler }: { seriler: DisSeri[] }) {
+               ))}
+             </ul>
+           )}
+-          <table>
+-            <thead>
+-              <tr><th>Ay</th><th>Endeks</th><th>Aylık</th><th>Yıllık</th><th>Kapsama</th></tr>
+-            </thead>
+-            <tbody>
+-              {s.aylar.map((a) => (
+-                <tr key={a.ay}>
+-                  <td>{a.ay}</td>
+-                  <td>{a.endeks.toFixed(1)}</td>
+-                  <td>{yuzde(a.aylik_yuzde)}</td>
+-                  <td>{yuzde(a.yillik_yuzde)}</td>
+-                  <td>{Math.round(a.kapsama * 100)}%</td>
+-                </tr>
+-              ))}
+-            </tbody>
+-          </table>
++          <div className="tablo-kap">
++            <table>
++              <thead>
++                <tr><th>Ay</th><th>Endeks</th><th>Aylık</th><th>Yıllık</th><th>Kapsama</th></tr>
++              </thead>
++              <tbody>
++                {s.aylar.map((a) => (
++                  <tr key={a.ay}>
++                    <td>{a.ay}</td>
++                    <td>{a.endeks.toFixed(1)}</td>
++                    <td>{yuzde(a.aylik_yuzde)}</td>
++                    <td>{yuzde(a.yillik_yuzde)}</td>
++                    <td>{Math.round(a.kapsama * 100)}%</td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          </div>
+         </div>
+       ))}
+-    </section>
++    </details>
+   );
+ }
+diff --git a/frontend/app/Grafik.tsx b/frontend/app/Grafik.tsx
+index f6e3142..6c10889 100644
+--- a/frontend/app/Grafik.tsx
++++ b/frontend/app/Grafik.tsx
+@@ -106,7 +106,6 @@ export default function Grafik({ aylar, resmiAd }: { aylar: EndeksAy[]; resmiAd:
+           </div>
+         )}
+       </div>
+-      <figcaption className="not">İlk ay = 100. 110, fiyatların ilk aya göre %10 yüksek olduğu demek.</figcaption>
+     </figure>
+   );
+ }
+diff --git a/frontend/app/Ust.tsx b/frontend/app/Ust.tsx
+index 5d08daf..e0b551f 100644
+--- a/frontend/app/Ust.tsx
++++ b/frontend/app/Ust.tsx
+@@ -57,7 +57,7 @@ export default function Ust() {
+       if (!oturum() || !navigator.onLine) return;
+       const s = await bekleyenleriGonder().catch(() => null);
+       if (s && s.gonderilen + s.zatenVar > 0 && !iptal) {
+-        setBildirim(`${s.gonderilen} bekleyen fiş kaydedildi.${s.zatenVar ? ` ${s.zatenVar} tanesi zaten kayıtlıydı.` : ""}`);
++        setBildirim(`${s.gonderilen} bekleyen fiş kaydedildi.${s.zatenVar ? ` ${s.zatenVar} tanesi zaten vardı.` : ""}`);
+       }
+       say();
+     }
+@@ -144,12 +144,12 @@ export default function Ust() {
+       </header>
+       {!cevrimici && (
+         <p className="serit cevrimdisi" role="status">
+-          Çevrimdışısın. Girdiğin fişler telefonda bekler, bağlantı gelince kendiliğinden gönderilir.
++          Çevrimdışısın. Fişlerin telefonda bekler, bağlantı gelince gönderilir.
+         </p>
+       )}
+       {cevrimici && bekleyen > 0 && gezinme && (
+         <p className="serit" role="status">
+-          Telefonda gönderilmeyi bekleyen {bekleyen} kayıt var. <Link href="/gecmis#bekleyenler">Gör</Link>
++          {bekleyen} kayıt gönderilmeyi bekliyor. <Link href="/gecmis#bekleyenler">Gör</Link>
+         </p>
+       )}
+       {gezinme && butce && (butce.seviye === "asildi" || butce.seviye === "asacak") && butceKapali !== bugun() && butce.mesaj && (
+diff --git a/frontend/app/fis-ekle/page.tsx b/frontend/app/fis-ekle/page.tsx
+index 649fc4a..ad07c36 100644
+--- a/frontend/app/fis-ekle/page.tsx
++++ b/frontend/app/fis-ekle/page.tsx
+@@ -4,7 +4,7 @@ import Link from "next/link";
+ import { useEffect, useState, type FormEvent } from "react";
+ import { ApiHatasi, BaglantiYok, api, jsonGonder, type Birim, type FisGirdi } from "../../lib/api";
+ import { fisBeklet } from "../../lib/bekleyen";
+-import { bugun, sayi, tl } from "../../lib/bicim";
++import { bugun, eksikMetni, sayi, tl } from "../../lib/bicim";
+ import { kayitliUrunler, type KayitliUrun } from "../../lib/urunler";
+ 
+ // Fişi elle gir: bir ya da birkaç satır. Bağlantı yoksa fiş telefonda bekler.
+@@ -84,7 +84,7 @@ export default function FisEkle() {
+     } catch (h) {
+       if (h instanceof BaglantiYok) {
+         await fisBeklet(govde(tekrar));
+-        setMesaj({ tur: "tamam", metin: "Bağlantı yok. Fiş telefonda bekliyor, bağlantı gelince kendiliğinden kaydedilecek." });
++        setMesaj({ tur: "tamam", metin: "Bağlantı yok. Fiş telefonda bekliyor, bağlantı gelince kaydedilecek." });
+         temizle();
+       } else if (h instanceof ApiHatasi && h.durum === 409) {
+         setTekrarSor(true);
+@@ -101,8 +101,7 @@ export default function FisEkle() {
+     <>
+       <h1>Fiş ekle</h1>
+       <p className="not">
+-        Fiş yanında değilse elle gir. Fotoğraftan okutmak için <Link href="/fis-oku">Fiş okut</Link>, çok sayıda fiş için{" "}
+-        <Link href="/gecmis#yukle">CSV yükle</Link>.
++        <Link href="/fis-oku">Fotoğraftan okut</Link> · <Link href="/gecmis#yukle">CSV ile toplu yükle</Link>
+       </p>
+       <form onSubmit={kaydet} className="genis-form">
+         <div className="fis-bilgi">
+@@ -136,14 +135,14 @@ export default function FisEkle() {
+             </div>
+           ))}
+         </div>
+-        <p className="not">500 g bir paket için birim kg, paket içeriği 0,5. Tutar satırın fişteki toplamı.</p>
++        <p className="not">Örnek: 500 g makarna için birim kg, paket içeriği 0,5.</p>
+         <div className="dugmeler">
+           <button type="button" onClick={() => setSatirlar((e) => [...e, bosSatir()])}>Satır ekle</button>
+           <button type="submit" className="ana-dugme" disabled={bekliyor || hatalar.length > 0}>
+             Kaydet{toplam > 0 ? ` (${tl(toplam)})` : ""}
+           </button>
+         </div>
+-        {hatalar.length > 0 && satirlar.some((s) => s.urun || s.tutar) && <p className="not">Kaydetmeden önce: {hatalar.join("; ")}.</p>}
++        {hatalar.length > 0 && satirlar.some((s) => s.urun || s.tutar) && <p className="not">{eksikMetni(hatalar)}</p>}
+       </form>
+       {mesaj && <p className={mesaj.tur === "tamam" ? "basarili" : "veri-uyarisi"} role="status">{mesaj.metin}</p>}
+       {tekrarSor && <button type="button" onClick={() => kaydet(undefined, true)}>Yine de kaydet</button>}
+diff --git a/frontend/app/fis-oku/page.tsx b/frontend/app/fis-oku/page.tsx
+index ddf7c61..af3cbd7 100644
+--- a/frontend/app/fis-oku/page.tsx
++++ b/frontend/app/fis-oku/page.tsx
+@@ -4,7 +4,7 @@ import Link from "next/link";
+ import { useCallback, useEffect, useState } from "react";
+ import { ApiHatasi, BaglantiYok, api, apiJson, jsonGonder, type Birim, type FisGirdi, type OkunanFis } from "../../lib/api";
+ import { bekleyenFotolar, fisBeklet, fotoBeklet, sil, type BekleyenFoto } from "../../lib/bekleyen";
+-import { bugun, gunAdi, sayi, tl, yazi } from "../../lib/bicim";
++import { bugun, eksikMetni, gunAdi, sayi, tl, yazi } from "../../lib/bicim";
+ 
+ // Fişi telefon kamerasıyla çek, okunan satırları kontrol et, onaylayınca kaydet ya da CSV indir.
+ // Fotoğraf yalnız senin çalıştırdığın arka uca gider; orada bellekte okunur ve saklanmaz.
+@@ -104,10 +104,10 @@ export default function FisOku() {
+           await fotoBeklet(foto);
+           setMesaj({
+             tur: "uyari",
+-            metin: "Sunucuya ulaşılamadı. Fotoğraf telefonda saklandı; bağlantı gelince bu sayfadan okutabilirsin. İstersen şimdi elle de girebilirsin.",
++            metin: "Sunucuya ulaşılamadı. Fotoğraf telefonda saklandı, bağlantı gelince buradan okutabilirsin.",
+           });
+         } else {
+-          setMesaj({ tur: "uyari", metin: "Sunucuya hâlâ ulaşılamıyor. Fotoğraf telefonda beklemeye devam ediyor." });
++          setMesaj({ tur: "uyari", metin: "Sunucuya hâlâ ulaşılamıyor. Fotoğraf telefonda bekliyor." });
+         }
+       } else {
+         setMesaj({ tur: "uyari", metin: `Okunamadı: ${h instanceof Error ? h.message : String(h)}. Fişi elle girebilirsin.` });
+@@ -181,7 +181,7 @@ export default function FisOku() {
+     } catch (h) {
+       if (h instanceof BaglantiYok) {
+         await fisBeklet(fisGovdesi(tekrar));
+-        await bitti("Bağlantı yok. Fiş telefonda bekliyor, bağlantı gelince kendiliğinden kaydedilecek.");
++        await bitti("Bağlantı yok. Fiş telefonda bekliyor, bağlantı gelince kaydedilecek.");
+       } else if (h instanceof ApiHatasi && h.durum === 409) {
+         setTekrarSor(true);
+         setMesaj({ tur: "uyari", metin: h.message });
+@@ -207,10 +207,7 @@ export default function FisOku() {
+   return (
+     <>
+       <h1>Fiş okut</h1>
+-      <p className="not">
+-        Fişi düz bir yüzeye koy, tamamı görünecek şekilde yukarıdan çek. Okunan satırları fişle karşılaştır;
+-        hiçbir şey sen onaylamadan kaydedilmez. Fiş yanında değilse <Link href="/fis-ekle">elle ekleyebilirsin</Link>.
+-      </p>
++      {durum === "bos" && <p className="not">Fişi düz koy, tamamı görünsün. Sen onaylamadan hiçbir şey kaydedilmez.</p>}
+ 
+       <div className="dugmeler">
+         <label className="kamera-dugmesi">
+@@ -224,7 +221,7 @@ export default function FisOku() {
+ 
+       {bekleyenler.length > 0 && durum !== "okunuyor" && (
+         <section className="bekleyenler">
+-          <h2>Okunmayı bekleyen fotoğraflar</h2>
++          <h2>Bekleyen fotoğraflar</h2>
+           <ul className="foto-listesi">
+             {bekleyenler.map((b) => (
+               <BekleyenFotoSatiri key={b.id} kayit={b} oku={() => oku(b.foto, b.id!)} sil={() => window.confirm("Fotoğraf silinsin mi?") && sil("fotograflar", b.id!)} />
+@@ -254,13 +251,10 @@ export default function FisOku() {
+ 
+           {okunan &&
+             (fark === 0 ? (
+-              <p className="basarili">
+-                Satırların toplamı fişteki TOPLAM ile tutuyor: {tl(satirToplami)}. Fiyatlar büyük olasılıkla doğru okundu.
+-              </p>
++              <p className="basarili">Toplam fişle tutuyor: {tl(satirToplami)}</p>
+             ) : fisToplami !== null ? (
+               <p className="veri-uyarisi">
+-                Satırların toplamı {tl(satirToplami)}, fişteki TOPLAM {tl(fisToplami)} (fark {tl(fark ?? 0)}).
+-                Eksik ya da yanlış okunan satır olabilir; fişle karşılaştır.
++                Satırlar {tl(satirToplami)}, fişteki toplam {tl(fisToplami)}. Eksik ya da yanlış satır olabilir.{" "}
+                 {fark !== null && fark > 0 && (
+                   <button
+                     type="button"
+@@ -271,7 +265,7 @@ export default function FisOku() {
+                 )}
+               </p>
+             ) : (
+-              <p className="veri-uyarisi">Fişteki TOPLAM okunamadı; tutarları fişle tek tek karşılaştır.</p>
++              <p className="veri-uyarisi">Fişteki toplam okunamadı, tutarları fişle karşılaştır.</p>
+             ))}
+           {okunan?.uyarilar
+             .filter((u) => !u.startsWith("Satırların toplamı") && !u.startsWith("Fişteki TOPLAM"))
+@@ -301,22 +295,17 @@ export default function FisOku() {
+             <button type="button" onClick={() => setSatirlar((e) => [...e, bosSatir()])}>Satır ekle</button>
+           </div>
+ 
+-          {hatalar.length > 0 && <p className="veri-uyarisi">Kaydetmeden önce: {hatalar.join("; ")}.</p>}
++          {hatalar.length > 0 && <p className="veri-uyarisi">{eksikMetni(hatalar)}</p>}
+           <div className="dugmeler">
+             <button type="button" className="ana-dugme" onClick={() => kaydet()} disabled={hatalar.length > 0}>Onayla ve kaydet</button>
+             <button type="button" onClick={csvIndir} disabled={hatalar.length > 0}>CSV indir</button>
+           </div>
+           {okunan && (
+-            <>
+-              <p className="not">
+-                CSV, fiş şablonuyla aynı biçimdedir: Geçmiş sayfasından ya da <code>sepet fis-yukle</code> ile yükleyebilirsin.
+-                Okuma {okunan.sure_sn} sn sürdü.
+-              </p>
+-              <details>
+-                <summary>Okunan ham metin</summary>
+-                <pre className="ham">{okunan.ham_metin.join("\n")}</pre>
+-              </details>
+-            </>
++            <details>
++              <summary>Okunan ham metin</summary>
++              <p className="not">Okuma {okunan.sure_sn} sn sürdü. İnen CSV, Geçmiş sayfasından yüklenebilir.</p>
++              <pre className="ham">{okunan.ham_metin.join("\n")}</pre>
++            </details>
+           )}
+         </div>
+       )}
+diff --git a/frontend/app/gecmis/page.tsx b/frontend/app/gecmis/page.tsx
+index a6ba987..6eb2e9c 100644
+--- a/frontend/app/gecmis/page.tsx
++++ b/frontend/app/gecmis/page.tsx
+@@ -64,12 +64,11 @@ export default function GecmisSayfasi() {
+   return (
+     <>
+       <h1>Geçmiş</h1>
+-      <p className="not">Girdiğin bütün fişler. Yalnız sen görürsün. Yanlış girdiğin bir fişi silip yeniden ekleyebilirsin.</p>
+       <Bekleyenler yenile={() => getir(0)} />
+       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
+       {toplam === 0 && (
+         <p>
+-          Henüz fiş yok. <Link href="/fis-oku">Fiş okut</Link>, <Link href="/fis-ekle">elle ekle</Link> ya da aşağıdan CSV yükle.
++          Henüz fiş yok. <Link href="/fis-oku">Fiş okut</Link> ya da <Link href="/fis-ekle">elle ekle</Link>.
+         </p>
+       )}
+       {gruplar.map((g) => (
+@@ -107,7 +106,7 @@ export default function GecmisSayfasi() {
+                   </table>
+                   <div className="dugmeler">
+                     <span className="not">
+-                      {f.satir_sayisi} satır, {KAYNAK[f.kaynak]} ile girildi.
++                      {f.satir_sayisi} satır · {KAYNAK[f.kaynak]}
+                     </span>
+                     <button type="button" className="tehlike" onClick={() => fisiSil(f)}>Fişi sil</button>
+                   </div>
+@@ -122,8 +121,7 @@ export default function GecmisSayfasi() {
+           {yukleniyor ? "Yükleniyor…" : `Daha eski fişler (${toplam - fisler.length})`}
+         </button>
+       )}
+-      <DisaAktar />
+-      <CsvYukle yuklendi={() => getir(0)} />
++      <DosyaIslemleri bos={toplam === 0} yuklendi={() => getir(0)} />
+     </>
+   );
+ }
+@@ -149,15 +147,14 @@ function Bekleyenler({ yenile }: { yenile: () => void }) {
+   async function simdiGonder() {
+     setMesaj(null);
+     const s = await bekleyenleriGonder();
+-    if (s.baglantiYok) setMesaj("Sunucuya hâlâ ulaşılamıyor. Fişler telefonda beklemeye devam ediyor.");
++    if (s.baglantiYok) setMesaj("Sunucuya hâlâ ulaşılamıyor. Fişler telefonda bekliyor.");
+     else setMesaj(`${s.gonderilen} fiş kaydedildi${s.zatenVar ? `, ${s.zatenVar} tanesi zaten kayıtlıydı` : ""}${s.hatali ? `, ${s.hatali} tanesinde sorun var` : ""}.`);
+     if (s.gonderilen) yenile();
+   }
+ 
+   return (
+     <section id="bekleyenler" className="bekleyenler">
+-      <h2>Telefonda bekleyenler</h2>
+-      <p className="not">Bunlar henüz sunucuya ulaşmadı. Bağlantı gelince kendiliğinden gönderilir.</p>
++      <h2>Gönderilmeyi bekleyenler</h2>
+       {fisler.length > 0 && (
+         <ul className="fis-listesi">
+           {fisler.map((b) => (
+@@ -178,7 +175,7 @@ function Bekleyenler({ yenile }: { yenile: () => void }) {
+       )}
+       {fotolar.length > 0 && (
+         <p>
+-          Okunmayı bekleyen {fotolar.length} fotoğraf var. <Link href="/fis-oku">Fiş okut sayfasında</Link> okutabilirsin.
++          {fotolar.length} fotoğraf okunmayı bekliyor. <Link href="/fis-oku">Okut</Link>
+         </p>
+       )}
+       {fisler.length > 0 && (
+@@ -189,6 +186,25 @@ function Bekleyenler({ yenile }: { yenile: () => void }) {
+   );
+ }
+ 
++/** Yedek alma ve CSV'den toplu yükleme. Seyrek kullanıldığı için kapalı gelir; fiş yoksa ya da
++ *  bağlantı #yukle ile gelindiyse açık gelir. */
++function DosyaIslemleri({ bos, yuklendi }: { bos: boolean; yuklendi: () => void }) {
++  const [acik, setAcik] = useState(false);
++  const kutu = useRef<HTMLDetailsElement>(null);
++  useEffect(() => {
++    const isaretli = window.location.hash === "#yukle";
++    if (bos || isaretli) setAcik(true);
++    if (isaretli) requestAnimationFrame(() => kutu.current?.scrollIntoView());
++  }, [bos]);
++  return (
++    <details ref={kutu} id="yukle" className="dosya-islemleri" open={acik} onToggle={(e) => setAcik(e.currentTarget.open)}>
++      <summary>Yedek al ve toplu yükle</summary>
++      <DisaAktar />
++      <CsvYukle yuklendi={yuklendi} />
++    </details>
++  );
++}
++
+ function DisaAktar() {
+   const [hata, setHata] = useState<string | null>(null);
+   async function indir() {
+@@ -208,8 +224,8 @@ function DisaAktar() {
+   }
+   return (
+     <section>
+-      <h2>Yedek al</h2>
+-      <p className="not">Bütün fişlerin, Excel'de açılan ve yeniden yüklenebilen tek bir CSV dosyası olarak iner.</p>
++      <h3>Yedek al</h3>
++      <p className="not">Bütün fişlerin tek bir CSV dosyası olarak iner.</p>
+       <button type="button" onClick={indir}>CSV indir</button>
+       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
+     </section>
+@@ -249,11 +265,10 @@ function CsvYukle({ yuklendi }: { yuklendi: () => void }) {
+   }
+ 
+   return (
+-    <section id="yukle">
+-      <h2>CSV'den toplu yükle</h2>
++    <section>
++      <h3>CSV'den toplu yükle</h3>
+       <p className="not">
+-        <a href="/fis_sablonu.csv" download>Fiş şablonunu</a> Excel'de doldur, CSV olarak kaydet ve buradan seç. Önce dosya denetlenir,
+-        sen onaylayınca yüklenir. Daha önce yüklenmiş fişler atlanır.
++        <a href="/fis_sablonu.csv" download>Şablonu</a> Excel'de doldur, CSV olarak kaydet, buradan seç. Yüklemeden önce özet gösterilir.
+       </p>
+       <input
+         ref={girdi}
+diff --git a/frontend/app/giris/page.tsx b/frontend/app/giris/page.tsx
+index 2b3fb54..c2c4999 100644
+--- a/frontend/app/giris/page.tsx
++++ b/frontend/app/giris/page.tsx
+@@ -38,7 +38,7 @@ function GirisFormu() {
+     <section className="giris">
+       <h1>{kip === "giris" ? "Giriş yap" : "Hesap aç"}</h1>
+       <p className="not">
+-        Fişlerin ve panon yalnız senin hesabında görünür. Hesap bu bilgisayardaki sunucuda tutulur; e-posta istemez.
++        Fişlerin yalnız senin hesabında görünür. E-posta gerekmez.
+       </p>
+       <form onSubmit={gonder}>
+         <label>
+@@ -64,7 +64,7 @@ function GirisFormu() {
+             minLength={kip === "kayit" ? 8 : 1}
+           />
+         </label>
+-        {kip === "kayit" && <p className="not">Ad 3-40 karakter: harf, rakam, nokta, tire, alt çizgi. Parola en az 8 karakter.</p>}
++        {kip === "kayit" && <p className="not">Ad 3-40 karakter (harf, rakam, . - _). Parola en az 8 karakter.</p>}
+         {hata && (
+           <p className="veri-uyarisi" role="alert">
+             {hata}
+diff --git a/frontend/app/globals.css b/frontend/app/globals.css
+index d7a0bb2..39f2f6e 100644
+--- a/frontend/app/globals.css
++++ b/frontend/app/globals.css
+@@ -104,7 +104,7 @@ p.veri-uyarisi { padding-left: 12px; }
+ .kutucuk span { font-size: 13px; color: var(--ikincil); }
+ .kutucuk strong { font-size: 1.8rem; font-variant-numeric: tabular-nums; line-height: 1.2; }
+ .kutucuk small { font-size: 12px; color: var(--ikincil); }
+-.ilk-adimlar .kartlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0; }
++.kartlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0; }
+ .kart { display: grid; gap: 4px; padding: 16px; background: var(--yuzey); border: 1px solid var(--cizgi); border-radius: 12px; color: var(--metin); text-decoration: none; }
+ .kart span { font-size: 14px; color: var(--ikincil); }
+ .kart:hover { border-color: var(--vurgu); }
+@@ -253,3 +253,13 @@ p.veri-uyarisi { padding-left: 12px; }
+ .serit.tehlike-serit { background: var(--uyari-zemin); color: var(--tehlike); }
+ .serit button { margin-left: 8px; }
+ .kart strong.sayi { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
++
++/* Sade görünüm: açıklamalar istenince açılır */
++.bilgi-dugme { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 8px; padding: 0; vertical-align: 2px; border-radius: 50%; font-size: 12px; font-weight: 600; font-style: italic; font-family: Georgia, serif; line-height: 1; color: var(--ikincil); background: transparent; border: 1px solid var(--cizgi); }
++.bilgi-dugme[aria-expanded="true"] { color: var(--vurgu); border-color: var(--vurgu); }
++.bilgi-metni { margin: -6px 0 12px; padding: 8px 12px; font-size: 13px; color: var(--ikincil); background: var(--izgara); border-radius: 8px; }
++.bilgi-metni[hidden] { display: none; }
++.ozet-cumle strong { font-weight: 700; }
++.dis-seriler, .dosya-islemleri { margin-top: 2rem; padding: 10px 14px; background: var(--yuzey); border: 1px solid var(--cizgi); border-radius: 12px; }
++.dis-seriler > summary, .dosya-islemleri > summary { font-weight: 600; }
++.dosya-islemleri h3 { margin-bottom: 4px; }
+diff --git a/frontend/app/liste/page.tsx b/frontend/app/liste/page.tsx
+index e174f46..827edce 100644
+--- a/frontend/app/liste/page.tsx
++++ b/frontend/app/liste/page.tsx
+@@ -5,8 +5,9 @@
+ 
+ import { useEffect, useMemo, useState } from "react";
+ import { ApiHatasi, BaglantiYok, apiJson, jsonGonder, oturum, type ListeOnerileri, type ListeOnerisi, type ListeTahmini, type ListeTahminKalemi } from "../../lib/api";
+-import { gunAdi, sayi, tl } from "../../lib/bicim";
++import { gunAdi, gunOnce, sayi, tl } from "../../lib/bicim";
+ import { kaydet, kayitliOku, useKayitli } from "../../lib/kayitli";
++import BilgiBaslik from "../Bilgi";
+ 
+ type Kalem = { id: string; ad: string; adet: number | null; alindi: boolean };
+ 
+@@ -122,7 +123,7 @@ export default function ListeSayfasi() {
+         </button>
+       </form>
+ 
+-      {kalemler && kalemler.length === 0 && <p className="not">Liste boş. Aşağıdaki önerilerden ekleyebilir ya da kendin yazabilirsin.</p>}
++      {kalemler && kalemler.length === 0 && <p className="not">Liste boş.</p>}
+ 
+       {kalemler && kalemler.length > 0 && (
+         <section>
+@@ -161,8 +162,10 @@ export default function ListeSayfasi() {
+       )}
+ 
+       <section>
+-        <h2>Öneriler</h2>
+-        {oneri.eski && <p className="serit cevrimdisi">Sunucuya ulaşılamadı. {gunAdi(oneri.eski)} tarihli öneriler gösteriliyor.</p>}
++        <BilgiBaslik baslik="Öneriler">
++          Bir ürünü genelde kaç günde bir aldığına bakılır. {oneri.veri?.not}
++        </BilgiBaslik>
++        {oneri.eski && <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(oneri.eski)} tarihli öneriler gösteriliyor.</p>}
+         {oneri.hata && <p className="veri-uyarisi" role="alert">{oneri.hata}</p>}
+         {!oneri.veri && oneri.yukleniyor && <p className="not">Yükleniyor…</p>}
+         {oneri.veri && <Oneriler v={oneri.veri} listede={listedekiler} ekle={ekle} />}
+@@ -172,15 +175,14 @@ export default function ListeSayfasi() {
+ }
+ 
+ function KalemNotu({ t }: { t: ListeTahminKalemi }) {
+-  if (!t.eslesen) return <span className="not">Fişlerinde bulunamadı, tutara katılmadı.</span>;
+-  const parcalar = [t.eslesen !== t.ad ? t.eslesen : null, t.miktar_metni, t.son_zincir ? `son ${t.son_zincir}` : null].filter(Boolean);
+-  return (
+-    <span className="not">
+-      {parcalar.join(" · ")}
+-      {t.fiyat_eski && t.fiyat_tarihi ? ` · fiyat ${gunAdi(t.fiyat_tarihi)} tarihli` : ""}
+-      {t.en_ucuz_zincir && t.en_ucuz_tutar != null ? ` · ${t.en_ucuz_zincir}'de ${tl(t.en_ucuz_tutar)}` : ""}
+-    </span>
+-  );
++  if (!t.eslesen) return <span className="not">Fişlerinde yok</span>;
++  const parcalar = [
++    t.eslesen !== t.ad ? t.eslesen : null,
++    t.en_ucuz_zincir && t.en_ucuz_tutar != null ? `${t.en_ucuz_zincir}'de ${tl(t.en_ucuz_tutar)}` : null,
++    t.fiyat_eski && t.fiyat_tarihi ? `fiyat ${gunAdi(t.fiyat_tarihi)} tarihli` : null,
++  ].filter(Boolean);
++  if (parcalar.length === 0) return null;
++  return <span className="not">{parcalar.join(" · ")}</span>;
+ }
+ 
+ function Toplam({ t, bos, eski, hata }: { t: ListeTahmini | null; bos: boolean; eski: boolean; hata: string | null }) {
+@@ -193,21 +195,24 @@ function Toplam({ t, bos, eski, hata }: { t: ListeTahmini | null; bos: boolean;
+         <span>Tahmini tutar</span>
+         <strong>{tl(t.toplam)}</strong>
+       </div>
+-      {t.en_ucuzla_toplam < t.toplam - 0.5 && (
+-        <p className="not">Her ürünü son 60 günde en ucuz aldığın yerden alsan yaklaşık {tl(t.en_ucuzla_toplam)}.</p>
++      {t.en_ucuzla_toplam < t.toplam - 0.5 && <p className="not">En ucuz aldığın yerlerden: {tl(t.en_ucuzla_toplam)}</p>}
++      {(t.bilinmeyen > 0 || t.eski_fiyatli > 0 || eski) && (
++        <p className="not">
++          {[
++            t.bilinmeyen > 0 ? `${t.bilinmeyen} ürün tutara katılmadı` : null,
++            t.eski_fiyatli > 0 ? `${t.eski_fiyatli} ürünün fiyatı 60 günden eski` : null,
++            eski ? "çevrimdışı, son hesaplanan tutar" : null,
++          ]
++            .filter(Boolean)
++            .join(" · ")}
++        </p>
+       )}
+-      <p className="not">
+-        Son ödediğin fiyatlarla hesaplandı.
+-        {t.bilinmeyen > 0 ? ` ${t.bilinmeyen} ürün fişlerinde yok, tutara katılmadı.` : ""}
+-        {t.eski_fiyatli > 0 ? ` ${t.eski_fiyatli} ürünün fiyatı 60 günden eski.` : ""}
+-        {eski ? " Sunucuya ulaşılamadığı için son hesaplanan tutar gösteriliyor." : ""}
+-      </p>
+     </div>
+   );
+ }
+ 
+ function Oneriler({ v, listede, ekle }: { v: ListeOnerileri; listede: Set<string>; ekle: (ad: string, adet: number | null) => void }) {
+-  if (v.sik_alinan.length === 0) return <p className="not">{v.not}</p>;
++  if (v.sik_alinan.length === 0) return <p className="not">Bir ürünü en az iki farklı günde alınca öneriler burada çıkar.</p>;
+   const sik = v.sik_alinan.filter((o) => o.durum === "sonra").slice(0, 10);
+   return (
+     <>
+@@ -215,10 +220,10 @@ function Oneriler({ v, listede, ekle }: { v: ListeOnerileri; listede: Set<string
+         <>
+           <h3>Alma zamanı gelenler</h3>
+           <OneriListesi liste={v.zamani_gelen} listede={listede} ekle={ekle} />
+-          <p className="not">Hepsi yaklaşık {tl(v.tahmini_toplam)}.</p>
++          <p className="not">Hepsi yaklaşık {tl(v.tahmini_toplam)}</p>
+         </>
+       ) : (
+-        <p className="not">Şu an alma zamanı gelen bir ürün yok.</p>
++        <p className="not">Alma zamanı gelen ürün yok.</p>
+       )}
+       {v.yakinda.length > 0 && (
+         <>
+@@ -232,7 +237,6 @@ function Oneriler({ v, listede, ekle }: { v: ListeOnerileri; listede: Set<string
+           <OneriListesi liste={sik} listede={listede} ekle={ekle} />
+         </details>
+       )}
+-      <p className="not">{v.not}</p>
+     </>
+   );
+ }
+@@ -248,8 +252,7 @@ function OneriListesi({ liste, listede, ekle }: { liste: ListeOnerisi[]; listede
+             <div>
+               <span className="urun-ad">{o.urun}</span>
+               <span className="not">
+-                Genelde {Math.round(o.aralik_gun)} günde bir, son {gunAdi(o.son_alim)}. Her seferinde {o.her_zamanki_miktar_metni}, yaklaşık {tl(o.tahmini_tutar)}.
+-                {o.en_ucuz ? ` ${o.en_ucuz.zincir}'de ${tl(o.en_ucuz.tahmini_tutar)}.` : ""}
++                {Math.round(o.aralik_gun)} günde bir · son {gunOnce(o.son_alim)} · ~{tl(o.tahmini_tutar)}
+               </span>
+             </div>
+             <button type="button" className="bag" disabled={var_} onClick={() => ekle(o.urun, adet)}>
+diff --git a/frontend/app/page.tsx b/frontend/app/page.tsx
+index f35a472..b5516fb 100644
+--- a/frontend/app/page.tsx
++++ b/frontend/app/page.tsx
+@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
+ import { ApiHatasi, BaglantiYok, apiJson, oturum, type DisSeri, type Donem, type GizliZam, type KategoriSatiri, type Pano, type Tasarruf, type UrunDegisimi } from "../lib/api";
+ import { useKayitli } from "../lib/kayitli";
+ import { ayAdi, gunAdi, tl, yuzde } from "../lib/bicim";
++import BilgiBaslik from "./Bilgi";
+ import ButceKarti from "./Butce";
+ import Cubuklar from "./Cubuklar";
+ import DisSeriler from "./DisSeriler";
+@@ -66,15 +67,20 @@ export default function PanoSayfasi() {
+         </div>
+       </div>
+       {eski && (
+-        <p className="serit cevrimdisi">Sunucuya ulaşılamadı. {gunAdi(eski)} tarihli kayıtlı pano gösteriliyor.</p>
++        <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(eski)} tarihli pano gösteriliyor.</p>
+       )}
+       {hata && <p className="veri-uyarisi" role="alert">{hata}</p>}
+       {!pano && yukleniyor && <p className="not">Yükleniyor…</p>}
+       {pano && pano.ozet.toplam_fis_sayisi === 0 && <IlkAdimlar />}
+-      {pano && pano.ozet.toplam_fis_sayisi > 0 && <ButceKarti />}
+-      {pano && pano.ozet.toplam_fis_sayisi > 0 && <TasarrufKartlari />}
+-      {pano && pano.ozet.toplam_fis_sayisi > 0 && <PanoIcerik p={pano} />}
+-      {pano && pano.ozet.toplam_fis_sayisi > 0 && <DisSeriler seriler={seriler} />}
++      {pano && pano.ozet.toplam_fis_sayisi > 0 && (
++        <>
++          <PanoOzeti p={pano} />
++          <ButceKarti />
++          <TasarrufKartlari />
++          <PanoIcerik p={pano} />
++          <DisSeriler seriler={seriler} />
++        </>
++      )}
+     </>
+   );
+ }
+@@ -84,51 +90,43 @@ function TasarrufKartlari() {
+   const tas = useKayitli<Tasarruf>("/tasarruf?gun=90").veri;
+   if (!zam && !tas) return null;
+   return (
+-    <section className="ilk-adimlar">
+-      <div className="kartlar">
+-        {zam && (
+-          <Link href="/tasarruf#gizli-zam" className="kart">
+-            <span>Gizli zam</span>
+-            <strong className="sayi">{zam.olaylar.length === 0 ? "Bulunmadı" : `${zam.olaylar.length} üründe paket küçüldü`}</strong>
+-            <span>{zam.olaylar.length === 0 ? `${zam.incelenen_urun} ürün incelendi.` : `Yeni boylarla fazladan ${tl(zam.toplam_fazladan, false)} ödedin.`}</span>
+-          </Link>
+-        )}
+-        {tas && (
+-          <Link href="/tasarruf#ucuz-yer" className="kart">
+-            <span>Son 3 ayda daha ucuz yer</span>
+-            <strong className="sayi">{tl(tas.toplam_tasarruf, false)}</strong>
+-            <span>Aynı ürünleri en ucuz gördüğün yerden alsaydın kalacak fark.</span>
+-          </Link>
+-        )}
+-        <Link href="/liste" className="kart">
+-          <span>Alışveriş listesi</span>
+-          <strong className="sayi">Listeye geç</strong>
+-          <span>Alma zamanı gelenler ve tahmini tutar.</span>
++    <div className="kartlar">
++      {zam && (
++        <Link href="/tasarruf#gizli-zam" className="kart">
++          <span>Gizli zam</span>
++          <strong className="sayi">{zam.olaylar.length === 0 ? "Yok" : `${zam.olaylar.length} ürün`}</strong>
++          {zam.olaylar.length > 0 && <span>Fazladan {tl(zam.toplam_fazladan, false)}</span>}
+         </Link>
+-      </div>
+-    </section>
++      )}
++      {tas && (
++        <Link href="/tasarruf#ucuz-yer" className="kart">
++          <span>Daha ucuz yerden alsaydın (3 ay)</span>
++          <strong className="sayi">{tl(tas.toplam_tasarruf, false)}</strong>
++        </Link>
++      )}
++    </div>
+   );
+ }
+ 
+ function IlkAdimlar() {
+   return (
+     <section className="ilk-adimlar">
+-      <p>Henüz fişin yok. Pano, girdiğin fişlerden senin sepetinin ne kadar pahalandığını hesaplar.</p>
++      <p>İlk fişini ekle, sepetinin ne kadar pahalandığını burada gör.</p>
+       <div className="kartlar">
+         <Link href="/fis-oku" className="kart">
+           <strong>Fiş okut</strong>
+-          <span>Telefonla fişin fotoğrafını çek, satırları kontrol et, kaydet.</span>
++          <span>Fotoğrafını çek</span>
+         </Link>
+         <Link href="/fis-ekle" className="kart">
+           <strong>Elle ekle</strong>
+-          <span>Fiş yanında değilse ürün ve tutarı yaz.</span>
++          <span>Ürün ve tutarı yaz</span>
+         </Link>
+         <Link href="/gecmis#yukle" className="kart">
+           <strong>Toplu yükle</strong>
+-          <span>Excel'de doldurduğun fiş şablonunu (CSV) yükle.</span>
++          <span>Excel şablonuyla</span>
+         </Link>
+       </div>
+-      <p className="not">Anlamlı bir sonuç için en az 3 ay, ayda birkaç fiş gerekir.</p>
++      <p className="not">Net bir sonuç için birkaç aylık fiş gerekir.</p>
+     </section>
+   );
+ }
+@@ -136,25 +134,27 @@ function IlkAdimlar() {
+ function Ozet({ p }: { p: Pano }) {
+   const d = p.donem_degisimi;
+   if (d.kisisel_yuzde === null) {
+-    return <p className="ozet-cumle">Değişimi görmek için en az iki ayın fişi gerekiyor. Şu an {ayAdi(d.bas_ay)} var.</p>;
++    return <p className="ozet-cumle">Değişim için en az iki ayın fişi gerekiyor. Şu an yalnız {ayAdi(d.bas_ay)} var.</p>;
+   }
+-  const sen = `${ayAdi(d.bas_ay)} ile ${ayAdi(d.son_ay)} arasında senin sepetin ${yuzde(Math.abs(d.kisisel_yuzde))} ${d.kisisel_yuzde >= 0 ? "pahalandı" : "ucuzladı"}`;
+-  if (d.resmi_yuzde === null) return <p className="ozet-cumle">{sen}. Aynı dönem için resmî gıda verisi yok.</p>;
++  const sen = (
++    <>
++      Sepetin <strong>{yuzde(Math.abs(d.kisisel_yuzde))} {d.kisisel_yuzde >= 0 ? "pahalandı" : "ucuzladı"}</strong>
++    </>
++  );
++  if (d.resmi_yuzde === null) return <p className="ozet-cumle">{sen}.</p>;
+   const fark = d.kisisel_yuzde - d.resmi_yuzde;
+   const kiyas =
+     Math.abs(fark) < 1
+-      ? "resmî gıda enflasyonuyla hemen hemen aynı"
+-      : fark > 0
+-        ? `resmî gıda enflasyonundan ${yuzde(Math.abs(fark))} puan fazla`
+-        : `resmî gıda enflasyonundan ${yuzde(Math.abs(fark))} puan az`;
++      ? "resmî gıdayla hemen hemen aynı"
++      : `resmî gıdadan ${yuzde(Math.abs(fark))} puan ${fark > 0 ? "fazla" : "az"}`;
+   return (
+     <p className="ozet-cumle">
+-      {sen}; bu, {kiyas} (resmî: {yuzde(d.resmi_yuzde)}).
++      {sen}, {kiyas}.
+     </p>
+   );
+ }
+ 
+-function PanoIcerik({ p }: { p: Pano }) {
++function PanoOzeti({ p }: { p: Pano }) {
+   const d = p.donem_degisimi;
+   return (
+     <>
+@@ -182,10 +182,19 @@ function PanoIcerik({ p }: { p: Pano }) {
+           {p.uyarilar.map((u) => <li key={u}>{u}</li>)}
+         </ul>
+       )}
++    </>
++  );
++}
+ 
++function PanoIcerik({ p }: { p: Pano }) {
++  return (
++    <>
+       {p.aylar.length > 0 && (
+         <section>
+-          <h2>Fiyatlar zamanla</h2>
++          <BilgiBaslik baslik="Fiyatlar zamanla">
++            İlk ay = 100. 110, fiyatların ilk aya göre %10 yüksek olduğu demek. Kapsama, o ay fiyatı bilinen ürünlerin
++            harcamadaki payıdır; düşükse o ayın sonucu daha az güvenilir.
++          </BilgiBaslik>
+           <Grafik aylar={p.aylar} resmiAd={p.resmi_ad} />
+           <details>
+             <summary>Ay ay tablo</summary>
+@@ -210,7 +219,6 @@ function PanoIcerik({ p }: { p: Pano }) {
+                 </tbody>
+               </table>
+             </div>
+-            <p className="not">Kapsama: o ay fiyatı bilinen ürünlerin harcamadaki payı. Düşükse o ayın sonucu daha az güvenilir.</p>
+           </details>
+         </section>
+       )}
+@@ -223,20 +231,17 @@ function PanoIcerik({ p }: { p: Pano }) {
+       {p.kategoriler.length > 0 && <Kategoriler satirlar={p.kategoriler} />}
+ 
+       <section>
+-        <h2>En çok değişen ürünler</h2>
++        <BilgiBaslik baslik="En çok değişen ürünler">
++          Değişim, ürünün ilk ve son alındığı ayın birim fiyatından hesaplanır. {p.urunler.toplam_urun} üründen{" "}
++          {p.urunler.karsilastirilabilir_urun} tanesi en az iki ayda alınmış.
++        </BilgiBaslik>
+         {p.urunler.karsilastirilabilir_urun === 0 ? (
+-          <p className="not">Bir ürünün değişimi için o ürünü en az iki farklı ayda almış olman gerekiyor.</p>
++          <p className="not">Bir ürünü en az iki farklı ayda alınca burada görünür.</p>
+         ) : (
+-          <>
+-            <p className="not">
+-              {p.urunler.toplam_urun} üründen {p.urunler.karsilastirilabilir_urun} tanesi en az iki ayda alınmış. Değişim, ilk ve son
+-              alındığı ayın birim fiyatından.
+-            </p>
+-            <div className="iki-sutun">
+-              <UrunListesi baslik="En çok pahalananlar" urunler={p.urunler.artanlar} />
+-              <UrunListesi baslik="Ucuzlayanlar ya da en az artanlar" urunler={p.urunler.dusenler} />
+-            </div>
+-          </>
++          <div className="iki-sutun">
++            <UrunListesi baslik="En çok pahalananlar" urunler={p.urunler.artanlar} />
++            <UrunListesi baslik="En az artanlar" urunler={p.urunler.dusenler} />
++          </div>
+         )}
+       </section>
+ 
+@@ -250,7 +255,13 @@ function Kategoriler({ satirlar }: { satirlar: KategoriSatiri[] }) {
+   const enCokPay = Math.max(...satirlar.map((k) => k.pay), 0.0001);
+   return (
+     <section>
+-      <h2>Harcaman nereye gidiyor</h2>
++      {tahminli ? (
++        <BilgiBaslik baslik="Harcaman nereye gidiyor">
++          Kategorisi girilmemiş ürünlerin kategorisi adından tahmin edildi. Fiş şablonunda kategori sütununu doldurursan o kullanılır.
++        </BilgiBaslik>
++      ) : (
++        <h2>Harcaman nereye gidiyor</h2>
++      )}
+       <ul className="kategoriler">
+         {satirlar.map((k) => (
+           <li key={k.kategori}>
+@@ -262,17 +273,13 @@ function Kategoriler({ satirlar }: { satirlar: KategoriSatiri[] }) {
+               <span style={{ width: `${(k.pay / enCokPay) * 100}%` }} />
+             </div>
+             <div className="kategori-alt not">
+-              {k.degisim_yuzde === null ? (k.uyari ?? "Değişim yok.") : <>Dönemde {yuzde(k.degisim_yuzde, true)}{k.uyari ? `. ${k.uyari}` : ""}</>}
+-              {" · "}{k.urun_sayisi} ürün
++              {k.urun_sayisi} ürün
++              {k.degisim_yuzde !== null && <> · {yuzde(k.degisim_yuzde, true)}</>}
++              {k.uyari && <> · {k.uyari}</>}
+             </div>
+           </li>
+         ))}
+       </ul>
+-      {tahminli && (
+-        <p className="not">
+-          Kategorisi girilmemiş ürünler adından tahmin edildi. Fiş şablonunda kategori sütununu doldurursan tahmin yerine o kullanılır.
+-        </p>
+-      )}
+     </section>
+   );
+ }
+@@ -289,8 +296,8 @@ function UrunListesi({ baslik, urunler }: { baslik: string; urunler: UrunDegisim
+             <li key={u.urun}>
+               <div>
+                 <span className="urun-ad">{u.urun}</span>
+-                <span className="not">
+-                  {tl(u.ilk_birim_fiyat)} → {tl(u.son_birim_fiyat)} / {u.birim} · {ayAdi(u.ilk_ay, true)}–{ayAdi(u.son_ay, true)}
++                <span className="not" title={`${ayAdi(u.ilk_ay)} – ${ayAdi(u.son_ay)}`}>
++                  {tl(u.ilk_birim_fiyat)} → {tl(u.son_birim_fiyat)} / {u.birim}
+                 </span>
+               </div>
+               <strong className={u.degisim_yuzde > 0 ? "artis" : "dusus"}>{yuzde(u.degisim_yuzde, true)}</strong>
+diff --git a/frontend/app/tasarruf/page.tsx b/frontend/app/tasarruf/page.tsx
+index ef137a9..ea68df3 100644
+--- a/frontend/app/tasarruf/page.tsx
++++ b/frontend/app/tasarruf/page.tsx
+@@ -7,6 +7,7 @@ import { useState } from "react";
+ import { ApiHatasi, BaglantiYok, api, jsonGonder, type Eslesme, type GizliZam, type GizliZamOlayi, type Tasarruf } from "../../lib/api";
+ import { gunAdi, tl, yuzde } from "../../lib/bicim";
+ import { useKayitli } from "../../lib/kayitli";
++import BilgiBaslik from "../Bilgi";
+ 
+ const DONEMLER = [
+   { gun: 30, ad: "30 gün" },
+@@ -25,27 +26,33 @@ export default function TasarrufSayfasi() {
+       <div className="baslik-satiri">
+         <h1>Tasarruf</h1>
+       </div>
+-      {eski && <p className="serit cevrimdisi">Sunucuya ulaşılamadı. {gunAdi(eski)} tarihli kayıtlı sonuçlar gösteriliyor.</p>}
++      {eski && <p className="serit cevrimdisi">Çevrimdışı: {gunAdi(eski)} tarihli sonuçlar gösteriliyor.</p>}
+ 
+       <section id="gizli-zam">
+-        <h2>Gizli zamlar</h2>
+-        <p className="not">Fiyatı aynı kalıp paketi küçülen ya da fiyatı paketten az artan ürünler. Karşılaştırma birim fiyatla (TL/kg, TL/L, TL/adet) yapılır.</p>
++        <BilgiBaslik baslik="Gizli zamlar">
++          Fiyatı aynı kalıp paketi küçülen ya da fiyatı paketten az artan ürünler. Karşılaştırma birim fiyatla (TL/kg, TL/L,
++          TL/adet) yapılır. {zam.veri?.not}
++        </BilgiBaslik>
+         {zam.hata && <p className="veri-uyarisi" role="alert">{zam.hata}</p>}
+         {!zam.veri && zam.yukleniyor && <p className="not">Yükleniyor…</p>}
+         {zam.veri && <GizliZamlar v={zam.veri} />}
+       </section>
+ 
+       <section id="ucuz-yer">
+-        <div className="baslik-satiri">
+-          <h2>Nerede daha ucuzdu</h2>
+-          <div className="secici" role="group" aria-label="Dönem">
+-            {DONEMLER.map((d) => (
+-              <button key={d.gun} type="button" aria-pressed={gun === d.gun} onClick={() => setGun(d.gun)}>
+-                {d.ad}
+-              </button>
+-            ))}
+-          </div>
+-        </div>
++        <BilgiBaslik
++          baslik="Nerede daha ucuzdu"
++          sag={
++            <div className="secici" role="group" aria-label="Dönem">
++              {DONEMLER.map((d) => (
++                <button key={d.gun} type="button" aria-pressed={gun === d.gun} onClick={() => setGun(d.gun)}>
++                  {d.ad}
++                </button>
++              ))}
++            </div>
++          }
++        >
++          {tas.veri?.not}
++        </BilgiBaslik>
+         {tas.hata && <p className="veri-uyarisi" role="alert">{tas.hata}</p>}
+         {!tas.veri && tas.yukleniyor && <p className="not">Yükleniyor…</p>}
+         {tas.veri && <UcuzYer t={tas.veri} yenile={tas.yenile} />}
+@@ -57,9 +64,7 @@ export default function TasarrufSayfasi() {
+ function GizliZamlar({ v }: { v: GizliZam }) {
+   if (v.olaylar.length === 0) {
+     return (
+-      <p className="not">
+-        {v.incelenen_urun} ürün incelendi, paketi küçülüp birim fiyatı artan ürün bulunmadı. {v.not}
+-      </p>
++      <p className="not">{v.incelenen_urun} ürün incelendi, gizli zam bulunmadı.</p>
+     );
+   }
+   return (
+@@ -73,13 +78,12 @@ function GizliZamlar({ v }: { v: GizliZam }) {
+         <div className="kutucuk">
+           <span>Küçülme yüzünden fazladan</span>
+           <strong>{tl(v.toplam_fazladan, false)}</strong>
+-          <small>yeni boyla yaptığın alımlarda</small>
++          <small>yeni boyla alımlarda</small>
+         </div>
+       </div>
+       <ul className="olaylar">
+         {v.olaylar.map((o) => <Olay key={`${o.urun}-${o.ilk_yeni_tarih}`} o={o} />)}
+       </ul>
+-      <p className="not">{v.not}</p>
+     </>
+   );
+ }
+@@ -92,14 +96,13 @@ function Olay({ o }: { o: GizliZamOlayi }) {
+         <span className={`etiket ${o.tur === "gizli" ? "uyari-etiket" : ""}`}>{o.tur === "gizli" ? "Gizli zam" : "Kısmen gizli"}</span>
+       </div>
+       <p>
+-        {o.eski_miktar_metni} → {o.yeni_miktar_metni} ({yuzde(-o.kuculme_yuzde, true)}), paket fiyatı {tl(o.eski_paket_fiyati)} → {tl(o.yeni_paket_fiyati)}.
+-        Birim fiyat {yuzde(o.birim_fiyat_degisim_yuzde, true)} arttı.
++        {o.eski_miktar_metni} → {o.yeni_miktar_metni}, {tl(o.eski_paket_fiyati)} → {tl(o.yeni_paket_fiyati)}. Birim fiyat{" "}
++        <strong>{yuzde(o.birim_fiyat_degisim_yuzde, true)}</strong>
++        {o.fazladan_odenen > 0 ? `, fazladan ${tl(o.fazladan_odenen)}` : ""}.
+       </p>
+       <p className="not">
+-        {o.aciklama} Son eski boy {gunAdi(o.son_eski_tarih)}, ilk yeni boy {gunAdi(o.ilk_yeni_tarih)}
+-        {o.zincirler.length > 0 ? ` (${o.zincirler.join(", ")})` : ""}.
+-        {o.fazladan_odenen > 0 ? ` Fazladan: ${tl(o.fazladan_odenen)}.` : ""}
+-        {o.guven === "dusuk" ? " Az alım var, sonuç kesin değil." : ""}
++        {gunAdi(o.ilk_yeni_tarih)}{o.zincirler.length > 0 ? ` · ${o.zincirler.join(", ")}` : ""}
++        {o.guven === "dusuk" ? " · Az alım var, kesin değil." : ""}
+       </p>
+     </li>
+   );
+@@ -114,7 +117,7 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
+         <div className="kutucuk">
+           <span>Kendi marketlerinde</span>
+           <strong>{tl(k.toplam_tasarruf, false)}</strong>
+-          <small>başka zincirde daha ucuza aldığın ürünler</small>
++          <small>{k.urunler.length} ürün daha ucuzdu</small>
+         </div>
+         <div className="kutucuk">
+           <span>Raf fiyatlarına göre</span>
+@@ -123,7 +126,7 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
+         </div>
+       </div>
+       <p className="not">
+-        {gunAdi(t.donem.bas)} – {gunAdi(t.donem.son)}. Tutarlar, aynı miktarı daha ucuz yerden alsaydın ödeyeceğin farktır.
++        {gunAdi(t.donem.bas)} – {gunAdi(t.donem.son)}
+       </p>
+       {t.uyarilar.length > 0 && (
+         <ul className="veri-uyarisi">
+@@ -133,7 +136,7 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
+ 
+       <h3>Kendi marketlerin</h3>
+       {k.urunler.length === 0 ? (
+-        <p className="not">Bu dönemde aynı ürünü iki farklı zincirden almadın ya da fark %2'nin altında kaldı.</p>
++        <p className="not">Aynı ürünü iki farklı zincirden almadın ya da fark çok küçük.</p>
+       ) : (
+         <>
+           <ol className="urun-listesi">
+@@ -142,8 +145,7 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
+                 <div>
+                   <span className="urun-ad">{u.urun}</span>
+                   <span className="not">
+-                    En ucuz: {u.en_ucuz_zincir}. {u.alim_sayisi} alımın {u.pahali_alim_sayisi} tanesi daha pahalı yerden.{" "}
+-                    {u.son_fiyatlar.map((f) => `${f.zincir} ${tl(f.birim_fiyat)}/${u.birim}`).join(" · ")}
++                    En ucuz {u.en_ucuz_zincir} · {u.son_fiyatlar.map((f) => `${f.zincir} ${tl(f.birim_fiyat)}/${u.birim}`).join(", ")}
+                   </span>
+                 </div>
+                 <strong>{tl(u.olasi_tasarruf)}</strong>
+@@ -151,30 +153,33 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
+             ))}
+           </ol>
+           {k.zincirler.length > 1 && (
+-            <div className="tablo-kap">
+-              <table>
+-                <thead>
+-                  <tr><th>Zincir</th><th>Alım</th><th>Daha pahalı</th><th>Fark</th></tr>
+-                </thead>
+-                <tbody>
+-                  {k.zincirler.map((z) => (
+-                    <tr key={z.zincir}>
+-                      <td>{z.zincir}</td>
+-                      <td>{z.alim}</td>
+-                      <td>{z.pahali_alim}</td>
+-                      <td>{tl(z.tasarruf)}</td>
+-                    </tr>
+-                  ))}
+-                </tbody>
+-              </table>
+-            </div>
++            <details>
++              <summary>Zincirlere göre</summary>
++              <div className="tablo-kap">
++                <table>
++                  <thead>
++                    <tr><th>Zincir</th><th>Alım</th><th>Daha pahalı</th><th>Fark</th></tr>
++                  </thead>
++                  <tbody>
++                    {k.zincirler.map((z) => (
++                      <tr key={z.zincir}>
++                        <td>{z.zincir}</td>
++                        <td>{z.alim}</td>
++                        <td>{z.pahali_alim}</td>
++                        <td>{tl(z.tasarruf)}</td>
++                      </tr>
++                    ))}
++                  </tbody>
++                </table>
++              </div>
++            </details>
+           )}
+         </>
+       )}
+ 
+       <h3>Raf fiyatları</h3>
+       {d.raf.length === 0 ? (
+-        <p className="not">Aldığın ürünlerle eşleşen, alım tarihine yakın bir raf fiyatı yok. Raf fiyatları izlenen ürünler için <code>sepet sok-cek</code> ve <code>sepet op-cek</code> ile toplanır.</p>
++        <p className="not">Aldığın ürünlerle eşleşen güncel raf fiyatı yok.</p>
+       ) : (
+         <ol className="urun-listesi">
+           {d.raf.map((r) => (
+@@ -182,8 +187,7 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
+               <div>
+                 <span className="urun-ad">{r.urun}</span>
+                 <span className="not">
+-                  {r.kaynak}: {r.dis_ad}. Sen {tl(r.son_alim.birim_fiyat)}/{r.birim} ({gunAdi(r.son_alim.tarih)}), raf {tl(r.son_dis.birim_fiyat)}/{r.birim} ({gunAdi(r.son_dis.tarih)}).
+-                  {r.elle ? " Eşleşmeyi sen seçtin." : ""}
++                  Sen {tl(r.son_alim.birim_fiyat)}/{r.birim} · {r.kaynak} rafı {tl(r.son_dis.birim_fiyat)}/{r.birim}
+                 </span>
+               </div>
+               <strong>{r.tasarruf > 0 ? tl(r.tasarruf) : "Fark yok"}</strong>
+@@ -194,15 +198,17 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
+ 
+       {d.hal.length > 0 && (
+         <>
+-          <h3>Hal fiyatına göre</h3>
+-          <p className="not">Hal fiyatı toptan fiyattır, markette o fiyata alınamaz. Bu yüzden tasarrufa katılmaz; yalnız ödediğin fiyatın kaç katı olduğunu gösterir.</p>
++          <BilgiBaslik baslik="Hal fiyatına göre" seviye={3}>
++            Hal fiyatı toptan fiyattır, markette o fiyata alınamaz. Bu yüzden tasarrufa katılmaz; yalnız ödediğin fiyatın kaç
++            katı olduğunu gösterir.
++          </BilgiBaslik>
+           <ol className="urun-listesi">
+             {d.hal.map((h) => (
+               <li key={`${h.urun}-${h.dis_ad}`}>
+                 <div>
+                   <span className="urun-ad">{h.urun}</span>
+                   <span className="not">
+-                    {h.kaynak}: {h.dis_ad}. Sen {tl(h.son_alim.birim_fiyat)}/{h.birim}, hal {tl(h.son_hal.birim_fiyat)}/{h.birim}.
++                    Sen {tl(h.son_alim.birim_fiyat)}/{h.birim} · hal {tl(h.son_hal.birim_fiyat)}/{h.birim}
+                   </span>
+                 </div>
+                 <strong>{h.kat.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} kat</strong>
+@@ -213,7 +219,6 @@ function UcuzYer({ t, yenile }: { t: Tasarruf; yenile: () => void }) {
+       )}
+ 
+       {d.eslesmeler.length > 0 && <Eslesmeler liste={d.eslesmeler} yenile={yenile} />}
+-      <p className="not">{t.not}</p>
+     </>
+   );
+ }
+@@ -239,9 +244,7 @@ function Eslesmeler({ liste, yenile }: { liste: Eslesme[]; yenile: () => void })
+   return (
+     <details className="eslesmeler">
+       <summary>Ürün eşleşmeleri ({liste.length})</summary>
+-      <p className="not">
+-        Fişteki ürünlerin raf ve hal listesindeki hangi ürünle karşılaştırıldığı. Yanlış bir eşleşmeyi kapatırsan o ürün artık karşılaştırılmaz.
+-      </p>
++      <p className="not">Yanlış bir eşleşmeyi kapatırsan o ürün artık karşılaştırılmaz.</p>
+       {mesaj && <p className="veri-uyarisi" role="alert">{mesaj}</p>}
+       <ul className="urun-listesi">
+         {liste.map((e) => (
+diff --git a/frontend/lib/bicim.ts b/frontend/lib/bicim.ts
+index 570a8d4..f5bbdea 100644
+--- a/frontend/lib/bicim.ts
++++ b/frontend/lib/bicim.ts
+@@ -42,3 +42,19 @@ export function bugun(): string {
+   const d = new Date();
+   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+ }
++
++/** '2026-12-01' -> 'bugün', 'dün', '15 gün önce' (yerel saatle). */
++export function gunOnce(tarih: string): string {
++  const [yil, a, g] = tarih.slice(0, 10).split("-").map(Number);
++  const fark = Math.round((Date.parse(bugun()) - Date.UTC(yil, a - 1, g)) / 86_400_000);
++  if (fark <= 0) return "bugün";
++  if (fark === 1) return "dün";
++  return `${fark} gün önce`;
++}
++
++/** Kaydetmeyi engelleyen eksikleri kısa tutar: ilk ikisi ve kalanların sayısı. */
++export function eksikMetni(hatalar: string[]): string {
++  const ilk = hatalar.slice(0, 2).join("; ");
++  const kalan = hatalar.length - 2;
++  return `Kaydetmeden önce: ${ilk}${kalan > 0 ? ` ve ${kalan} eksik daha` : ""}.`;
++}
